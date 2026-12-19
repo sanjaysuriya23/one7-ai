@@ -174,32 +174,24 @@ function loadSettings() {
 function getStatusMeta(health) {
   if (health.status === 'checking') {
     return {
-      dotClass: 'bg-zinc-500',
-      pingClass: '',
-      label: 'Connecting…',
+      dotClass: 'bg-[#F4EDED]/40',
       title: 'Checking backend connection',
     }
   }
   if (health.status === 'offline') {
     return {
-      dotClass: 'bg-red-500',
-      pingClass: 'bg-red-500',
-      label: 'Offline',
+      dotClass: 'bg-[#F4EDED]/30 ring-1 ring-[#FF6B5B]/70',
       title: `Backend unreachable at ${API_BASE}`,
     }
   }
   if (!health.keyConfigured) {
     return {
-      dotClass: 'bg-amber-400',
-      pingClass: 'bg-amber-400',
-      label: 'No API Key',
-      title: 'Backend online, but OPENROUTER_API_KEY is not set in backend/.env',
+      dotClass: 'bg-amber-300',
+      title: 'Backend online, but OPENROUTER_API_KEY is not set',
     }
   }
   return {
-    dotClass: 'bg-emerald-400',
-    pingClass: 'bg-emerald-400',
-    label: 'Online',
+    dotClass: 'bg-[#FF6B5B]',
     title: 'Connected to ONE7 AI backend',
   }
 }
@@ -888,19 +880,9 @@ export default function App() {
 
   const statusMeta = getStatusMeta(health)
   const canSend = input.trim().length > 0 && !isStreaming
-  const activeAgent = getAgentById(settings.agentId)
 
   return (
-    <div className="relative flex h-dvh w-full max-w-full overflow-hidden bg-[#050505] text-zinc-100">
-      {/* Subtle cinematic ambient crimson glow */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 overflow-hidden"
-      >
-        <div className="absolute -top-40 left-1/2 h-[420px] w-[820px] -translate-x-1/2 rounded-full bg-red-600/[0.08] blur-[120px]" />
-        <div className="absolute right-[-120px] bottom-[-140px] h-[360px] w-[360px] rounded-full bg-red-700/[0.05] blur-[110px]" />
-      </div>
-
+    <div className="relative flex h-dvh w-full max-w-full overflow-hidden bg-[#0D1528] text-[#F4EDED]">
       {/* Collapsible left sidebar (desktop) / slide-over drawer (mobile) */}
       <ChatSidebar
         conversations={conversations}
@@ -922,18 +904,18 @@ export default function App() {
       />
 
       {/* Main chat shell */}
-      <div className="relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Slim top header */}
-        <header className="relative z-20 shrink-0 border-b border-white/[0.08] bg-[#0a0a0a]/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
+      <div className="relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden bg-[#0D1528]">
+        {/* Ultra-clean top header */}
+        <header className="relative z-20 shrink-0 border-b border-[#F4EDED]/[0.08] bg-[#0D1528]/85 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
           <div className="flex h-14 items-center justify-between gap-2 px-3 sm:px-5">
-            <div className="flex min-w-0 shrink-0 items-center gap-2 sm:gap-3">
+            <div className="flex min-w-0 shrink-0 items-center gap-2 sm:gap-2.5">
               {/* Sidebar toggle */}
               <button
                 type="button"
                 onClick={handleToggleSidebar}
                 title="Toggle chat history"
                 aria-label="Toggle chat history sidebar"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.1] bg-white/[0.04] text-zinc-300 transition hover:border-red-500/40 hover:bg-red-600/10 hover:text-white active:scale-[0.97]"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#F4EDED]/70 transition hover:bg-[#14213D] hover:text-[#F4EDED] active:scale-[0.97]"
               >
                 <PanelLeft className="h-4 w-4" />
               </button>
@@ -943,62 +925,47 @@ export default function App() {
                   desktopSidebarOpen ? 'md:hidden' : 'md:flex'
                 }`}
               >
-                <img
-                  src="/logo.png"
-                  alt="ONE7 AI"
-                  className="h-7 w-7 shrink-0 rounded-lg object-cover ring-1 ring-white/15 shadow-[0_0_18px_-4px_rgba(99,102,241,0.5)]"
-                />
-                <span className="hidden text-sm font-semibold tracking-[0.14em] text-white sm:inline">
-                  ONE7 <span className="text-red-500">AI</span>
-                </span>
-              </div>
-
-              {activeConversation && (
-                <span className="hidden max-w-[240px] truncate text-xs font-medium text-zinc-400 lg:inline">
-                  {activeConversation.title}
-                </span>
-              )}
-
-              {/* Live backend connection indicator */}
-              <div
-                title={statusMeta.title}
-                className="flex shrink-0 items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.03] px-2 py-1 text-[11px] font-medium text-zinc-300 sm:px-2.5"
-              >
-                <span className="relative flex h-2 w-2">
-                  {statusMeta.pingClass && (
-                    <span
-                      className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-55 ${statusMeta.pingClass}`}
-                    />
-                  )}
-                  <span
-                    className={`relative inline-flex h-2 w-2 rounded-full ${statusMeta.dotClass}`}
+                <div className="signature-gradient-border shrink-0 rounded-[9px] p-[1px]">
+                  <img
+                    src="/logo.png"
+                    alt="ONE7 AI"
+                    className="block h-6 w-6 rounded-[8px] bg-[#0D1528] object-cover"
                   />
+                </div>
+                <span className="hidden text-sm font-semibold tracking-[0.12em] text-[#F4EDED] sm:inline">
+                  ONE7 <span className="text-[#FF6B5B]">AI</span>
                 </span>
-                <span className="hidden sm:inline">{statusMeta.label}</span>
               </div>
+
+              {/* Minimal live connection dot (no pill clutter) */}
+              <span
+                title={statusMeta.title}
+                aria-label={statusMeta.title}
+                className={`inline-block h-2 w-2 shrink-0 rounded-full ${statusMeta.dotClass}`}
+              />
             </div>
 
-            <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 sm:gap-2.5">
+            <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 sm:gap-2">
               {/* Model selector */}
-              <div className="relative min-w-0 flex-1 max-w-[180px] sm:max-w-xs">
+              <div className="relative min-w-0 flex-1 max-w-[180px] sm:max-w-[260px]">
                 <select
                   aria-label="Select model"
                   value={model}
                   onChange={(e) => handleModelChange(e.target.value)}
                   disabled={isStreaming}
-                  className="h-8 w-full cursor-pointer appearance-none truncate rounded-lg border border-white/[0.1] bg-[#111111] pr-7 pl-2.5 text-xs font-medium text-zinc-200 transition outline-none hover:border-red-500/40 focus:border-red-500/60 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="h-8 w-full cursor-pointer appearance-none truncate rounded-lg border border-[#F4EDED]/[0.12] bg-[#14213D]/80 pr-7 pl-2.5 text-xs font-medium text-[#F4EDED] transition outline-none hover:border-[#F4EDED]/25 focus:border-[#FF6B5B]/70 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {MODEL_GROUPS.map((group) => (
                     <optgroup
                       key={group.label}
                       label={group.label}
-                      className="bg-[#0b0b0b] text-zinc-400"
+                      className="bg-[#0D1528] text-[#F4EDED]/55"
                     >
                       {group.models.map((m) => (
                         <option
                           key={m.id}
                           value={m.id}
-                          className="bg-[#0e0e0e] text-zinc-100"
+                          className="bg-[#14213D] text-[#F4EDED]"
                         >
                           {m.label}
                         </option>
@@ -1006,7 +973,7 @@ export default function App() {
                     </optgroup>
                   ))}
                 </select>
-                <ChevronDown className="pointer-events-none absolute top-1/2 right-2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
+                <ChevronDown className="pointer-events-none absolute top-1/2 right-2 h-3.5 w-3.5 -translate-y-1/2 text-[#F4EDED]/50" />
               </div>
 
               {/* Settings button */}
@@ -1015,7 +982,7 @@ export default function App() {
                 onClick={() => setSettingsOpen(true)}
                 title="Settings"
                 aria-label="Open settings"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.1] bg-white/[0.04] text-zinc-300 transition hover:border-red-500/40 hover:bg-red-600/10 hover:text-white active:scale-[0.97]"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#F4EDED]/70 transition hover:bg-[#14213D] hover:text-[#F4EDED] active:scale-[0.97]"
               >
                 <Settings className="h-4 w-4" />
               </button>
@@ -1026,10 +993,14 @@ export default function App() {
                 onClick={handleNewChat}
                 title="New Chat"
                 aria-label="Start new chat"
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2 text-xs font-medium text-zinc-200 transition hover:border-red-500/40 hover:bg-red-600/10 hover:text-white active:scale-[0.98] sm:px-3"
+                className="group relative inline-flex h-8 shrink-0 items-center gap-1.5 overflow-hidden rounded-lg border border-[#F4EDED]/[0.12] bg-[#14213D]/80 px-2.5 text-xs font-medium text-[#F4EDED] transition hover:border-[#FF6B5B]/55 active:scale-[0.97] sm:px-3"
               >
-                <Plus className="h-3.5 w-3.5 text-red-400" />
-                <span className="hidden sm:inline">New Chat</span>
+                <span
+                  aria-hidden="true"
+                  className="signature-gradient-bg pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-200 group-hover:opacity-20"
+                />
+                <Plus className="relative h-3.5 w-3.5 text-[#FF6B5B]" />
+                <span className="relative hidden sm:inline">New</span>
               </button>
             </div>
           </div>
@@ -1039,27 +1010,25 @@ export default function App() {
         <main
           ref={scrollContainerRef}
           onScroll={handleScroll}
-          className="relative z-10 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3.5 sm:px-6"
+          className="relative z-10 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 sm:px-6"
         >
           <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col py-6 sm:py-10">
             {messages.length === 0 ? (
-              /* Welcoming empty state */
+              /* Minimal welcoming empty state */
               <div className="my-auto flex flex-col items-center text-center animate-fade-up">
-                <img
-                  src="/logo.png"
-                  alt="ONE7 AI"
-                  className="mb-5 h-16 w-16 rounded-2xl object-cover ring-1 ring-white/15 shadow-[0_0_45px_-8px_rgba(99,102,241,0.55)]"
-                />
+                <div className="signature-gradient-border mb-5 rounded-[20px] p-[1.5px] shadow-[0_16px_44px_-20px_rgba(255,107,91,0.45)]">
+                  <img
+                    src="/logo.png"
+                    alt="ONE7 AI"
+                    className="block h-16 w-16 rounded-[18.5px] bg-[#0D1528] object-cover"
+                  />
+                </div>
 
-                <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-                  Welcome to <span className="text-red-500">ONE7 AI</span>
+                <h1 className="text-2xl font-semibold tracking-tight text-[#F4EDED] sm:text-[28px]">
+                  What&apos;s on your mind?
                 </h1>
-                <p className="mt-2 max-w-md text-sm leading-relaxed text-zinc-400">
-                  Fast, cinematic streaming chat powered by OpenRouter. Pick an agent
-                  mode or launch a starter prompt below.
-                </p>
 
-                {/* AI Agent Presets */}
+                {/* Minimal Agent mode pills */}
                 <div className="mt-6 flex w-full max-w-full flex-wrap items-center justify-center gap-2">
                   {AGENTS.map((agent) => {
                     const Icon = AGENT_ICONS[agent.icon] || Sparkles
@@ -1070,15 +1039,15 @@ export default function App() {
                         type="button"
                         onClick={() => handleSelectAgent(agent)}
                         title={`${agent.tagline} · temp ${agent.temperature.toFixed(1)}`}
-                        className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition active:scale-[0.97] sm:px-3.5 ${
+                        className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition active:scale-[0.97] ${
                           isActive
-                            ? 'border-red-500/55 bg-red-600/20 text-white shadow-[0_0_22px_-6px_rgba(220,38,38,0.7)]'
-                            : 'border-white/[0.1] bg-[#0b0b0b]/85 text-zinc-300 hover:border-red-500/40 hover:bg-red-950/25 hover:text-white'
+                            ? 'border-[#FF6B5B]/70 bg-[#FF6B5B]/16 text-[#F4EDED]'
+                            : 'border-[#F4EDED]/[0.12] bg-[#14213D]/55 text-[#F4EDED]/72 hover:border-[#F4EDED]/28 hover:text-[#F4EDED]'
                         }`}
                       >
                         <Icon
                           className={`h-3.5 w-3.5 ${
-                            isActive ? 'text-red-400' : 'text-zinc-400'
+                            isActive ? 'text-[#FF6B5B]' : 'text-[#F4EDED]/50'
                           }`}
                         />
                         <span>{agent.name}</span>
@@ -1087,42 +1056,23 @@ export default function App() {
                   })}
                 </div>
 
-                {activeAgent && (
-                  <p className="mt-2.5 text-[11px] text-zinc-500">
-                    <span className="font-medium text-red-400/90">
-                      {activeAgent.name}
-                    </span>{' '}
-                    · {activeAgent.tagline} · temp {settings.temperature.toFixed(1)}
-                  </p>
-                )}
-
-                <div className="mt-6 grid w-full gap-3 sm:grid-cols-3">
-                  {STARTER_PROMPTS.map((item) => {
-                    const Icon = item.icon
-                    return (
-                      <button
-                        key={item.title}
-                        type="button"
-                        onClick={() => sendMessage(item.prompt)}
-                        className="group flex flex-col items-start rounded-xl border border-white/[0.08] bg-[#0a0a0a]/80 p-4 text-left backdrop-blur-sm transition duration-200 hover:-translate-y-0.5 hover:border-red-500/40 hover:bg-red-950/20 hover:shadow-[0_12px_30px_-14px_rgba(220,38,38,0.45)] active:translate-y-0"
-                      >
-                        <div className="mb-3 flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.04] transition group-hover:border-red-500/30 group-hover:bg-red-600/15">
-                          <Icon className="h-4 w-4 text-red-400" />
-                        </div>
-                        <span className="text-xs font-semibold text-zinc-100">
-                          {item.title}
-                        </span>
-                        <span className="mt-1 line-clamp-2 text-xs leading-relaxed text-zinc-400 group-hover:text-zinc-300">
-                          {item.prompt}
-                        </span>
-                      </button>
-                    )
-                  })}
+                {/* Lightweight suggestion chips */}
+                <div className="mt-5 flex w-full max-w-xl flex-wrap items-center justify-center gap-2">
+                  {STARTER_PROMPTS.map((item) => (
+                    <button
+                      key={item.title}
+                      type="button"
+                      onClick={() => sendMessage(item.prompt)}
+                      className="inline-flex items-center rounded-xl border border-[#F4EDED]/[0.09] bg-transparent px-3 py-1.5 text-xs text-[#F4EDED]/65 transition hover:border-[#FF6B5B]/45 hover:bg-[#14213D]/55 hover:text-[#F4EDED] active:scale-[0.98]"
+                    >
+                      {item.title}
+                    </button>
+                  ))}
                 </div>
               </div>
             ) : (
               /* Message list */
-              <div className="flex flex-col gap-5">
+              <div className="flex flex-col gap-6 pb-4">
                 {messages.map((msg) => {
                   const isUser = msg.role === 'user'
 
@@ -1132,7 +1082,7 @@ export default function App() {
                         key={msg.id}
                         className="flex justify-end animate-fade-up"
                       >
-                        <div className="max-w-[85%] rounded-2xl rounded-br-md border border-red-500/25 bg-gradient-to-br from-[#1d0b0d] to-[#120708] px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-zinc-100 shadow-[0_8px_28px_-14px_rgba(220,38,38,0.4)] sm:max-w-[75%]">
+                        <div className="max-w-[85%] rounded-2xl rounded-br-md border border-[#FF6B5B]/30 bg-[#14213D] px-4 py-3 text-[15px] leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-[#F4EDED] sm:max-w-[75%]">
                           {msg.content}
                         </div>
                       </div>
@@ -1145,13 +1095,10 @@ export default function App() {
                         key={msg.id}
                         className="flex items-start gap-3 animate-fade-up"
                       >
-                        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-red-500/35 bg-red-600/15">
-                          <AlertCircle className="h-4 w-4 text-red-400" />
+                        <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#FF6B5B]/15 text-[#FF6B5B]">
+                          <AlertCircle className="h-4 w-4" />
                         </div>
-                        <div className="max-w-[88%] rounded-2xl rounded-tl-md border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm leading-relaxed text-red-200 sm:max-w-[80%]">
-                          <div className="mb-1 text-[11px] font-semibold tracking-wider text-red-400 uppercase">
-                            Error
-                          </div>
+                        <div className="max-w-[88%] rounded-2xl border border-[#FF6B5B]/35 bg-[#FF6B5B]/10 px-4 py-3 text-sm leading-relaxed text-[#F4EDED] sm:max-w-[80%]">
                           <p className="whitespace-pre-wrap break-words">{msg.content}</p>
                         </div>
                       </div>
@@ -1166,10 +1113,10 @@ export default function App() {
                       <img
                         src="/logo.png"
                         alt="ONE7 AI"
-                        className="mt-0.5 h-8 w-8 shrink-0 rounded-xl object-cover ring-1 ring-white/15"
+                        className="mt-1 h-7 w-7 shrink-0 rounded-lg bg-[#14213D] object-cover ring-1 ring-[#F4EDED]/[0.12]"
                       />
-                      <div className="min-w-0 max-w-[calc(100%-2.75rem)] flex-1 sm:max-w-[82%]">
-                        <div className="block w-fit max-w-full overflow-hidden rounded-2xl rounded-tl-md border border-white/[0.08] bg-[#0d0d0d]/90 px-3.5 py-3 text-sm leading-relaxed text-zinc-100 shadow-[0_8px_30px_-18px_rgba(0,0,0,0.85)] backdrop-blur-sm sm:px-4">
+                      <div className="min-w-0 max-w-[calc(100%-2.5rem)] flex-1">
+                        <div className="block w-full max-w-full overflow-hidden py-0.5">
                           <MarkdownMessage
                             content={msg.content}
                             streaming={Boolean(msg.streaming)}
@@ -1178,26 +1125,26 @@ export default function App() {
 
                         {/* Mid-stream error notice if content was already partially streamed */}
                         {msg.error && (
-                          <div className="mt-2 flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-950/30 px-3 py-2 text-xs text-red-200">
-                            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-400" />
+                          <div className="mt-2 flex items-start gap-2 rounded-xl border border-[#FF6B5B]/35 bg-[#FF6B5B]/10 px-3 py-2 text-xs text-[#F4EDED]">
+                            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FF6B5B]" />
                             <span className="whitespace-pre-wrap break-words">
                               {msg.error}
                             </span>
                           </div>
                         )}
 
-                        {/* Copy action */}
+                        {/* Subtle copy action */}
                         {!msg.streaming && msg.content && (
                           <div className="mt-1.5 flex items-center gap-2 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
                             <button
                               type="button"
                               onClick={() => handleCopy(msg.id, msg.content)}
-                              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-zinc-400 transition hover:bg-white/[0.06] hover:text-zinc-100"
+                              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-[#F4EDED]/50 transition hover:bg-[#14213D]/70 hover:text-[#F4EDED]"
                             >
                               {copiedId === msg.id ? (
                                 <>
-                                  <Check className="h-3 w-3 text-emerald-400" />
-                                  <span className="text-emerald-400">Copied</span>
+                                  <Check className="h-3 w-3 text-emerald-300" />
+                                  <span className="text-emerald-300">Copied</span>
                                 </>
                               ) : (
                                 <>
@@ -1218,18 +1165,18 @@ export default function App() {
           </div>
         </main>
 
-        {/* Sticky bottom composer */}
-        <footer className="relative z-20 shrink-0 border-t border-white/[0.07] bg-gradient-to-t from-[#050505] via-[#050505]/95 to-[#050505]/80 px-3.5 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-xl sm:px-6 sm:pt-3 sm:pb-5">
+        {/* Airy floating bottom composer */}
+        <footer className="relative z-20 shrink-0 px-3.5 pt-2 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:px-6 sm:pb-5">
           <form onSubmit={handleSubmit} className="mx-auto w-full max-w-3xl">
-            <div className="relative flex items-end gap-2 rounded-2xl border border-white/[0.1] bg-[#0b0b0b]/95 p-2 shadow-[0_12px_40px_-16px_rgba(0,0,0,0.9)] transition focus-within:border-red-500/50 focus-within:shadow-[0_0_0_1px_rgba(220,38,38,0.22),0_12px_40px_-16px_rgba(220,38,38,0.28)]">
+            <div className="relative flex items-end gap-2 rounded-2xl border border-[#F4EDED]/[0.14] bg-[#14213D]/[0.78] p-2 shadow-[0_14px_38px_-18px_rgba(0,0,0,0.65)] backdrop-blur-xl transition focus-within:border-[#FF6B5B]/60 focus-within:shadow-[0_0_0_1px_rgba(255,107,91,0.22),0_16px_40px_-18px_rgba(255,107,91,0.22)]">
               <textarea
                 ref={textareaRef}
                 rows={1}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Message ONE7 AI..."
-                className="max-h-[160px] min-h-[38px] min-w-0 flex-1 resize-none bg-transparent px-2.5 py-2 text-base leading-relaxed text-zinc-100 placeholder-zinc-500 outline-none sm:max-h-[180px] sm:text-sm"
+                placeholder="Ask anything…"
+                className="max-h-[160px] min-h-[40px] min-w-0 flex-1 resize-none bg-transparent px-3 py-2 text-base leading-relaxed text-[#F4EDED] placeholder-[#F4EDED]/45 outline-none sm:max-h-[180px] sm:text-[15px]"
               />
 
               {isStreaming ? (
@@ -1238,9 +1185,9 @@ export default function App() {
                   onClick={handleStop}
                   title="Stop generating"
                   aria-label="Stop generating"
-                  className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-red-500/40 bg-red-600/20 px-3 text-xs font-medium text-red-200 transition hover:bg-red-600/35 hover:text-white active:scale-[0.97]"
+                  className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-[#FF6B5B]/45 bg-[#FF6B5B]/20 px-3 text-xs font-medium text-[#F4EDED] transition hover:bg-[#FF6B5B]/35 active:scale-[0.97]"
                 >
-                  <Square className="h-3.5 w-3.5 fill-current" />
+                  <Square className="h-3.5 w-3.5 fill-current text-[#FF6B5B]" />
                   <span className="hidden sm:inline">Stop</span>
                 </button>
               ) : (
@@ -1249,24 +1196,17 @@ export default function App() {
                   disabled={!canSend}
                   title="Send message"
                   aria-label="Send message"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-600 text-white shadow-[0_0_20px_-4px_rgba(220,38,38,0.75)] transition hover:bg-red-500 active:scale-[0.95] disabled:cursor-not-allowed disabled:bg-white/[0.06] disabled:text-zinc-500 disabled:shadow-none"
+                  className="group relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#FF6B5B] text-[#0D1528] transition active:scale-[0.95] disabled:cursor-not-allowed disabled:bg-[#F4EDED]/[0.08] disabled:text-[#F4EDED]/35"
                 >
-                  <ArrowUp className="h-4 w-4" />
+                  {canSend && (
+                    <span
+                      aria-hidden="true"
+                      className="signature-gradient-bg pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-200 group-hover:opacity-100"
+                    />
+                  )}
+                  <ArrowUp className="relative h-4 w-4 stroke-[2.25]" />
                 </button>
               )}
-            </div>
-
-            <div className="mt-2 flex items-center justify-between gap-3 px-1 text-[11px] text-zinc-500">
-              <div className="flex min-w-0 items-center gap-2 truncate">
-                <span className="shrink-0 font-medium text-red-400/85">
-                  {activeAgent ? activeAgent.name : 'Custom Agent'}
-                </span>
-                <span className="text-zinc-700">·</span>
-                <span className="truncate font-mono text-[10px] text-zinc-500/90">
-                  {model}
-                </span>
-              </div>
-              <span className="hidden shrink-0 sm:inline">Enter to send · Shift+Enter for new line</span>
             </div>
           </form>
         </footer>

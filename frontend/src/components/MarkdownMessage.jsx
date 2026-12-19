@@ -74,7 +74,7 @@ const codeBlockTheme = {
   ...vscDarkPlus,
   'pre[class*="language-"]': {
     ...(vscDarkPlus['pre[class*="language-"]'] || {}),
-    background: '#090909',
+    background: '#0A1120',
     margin: 0,
   },
   'code[class*="language-"]': {
@@ -97,11 +97,11 @@ function CodeBlock({ language, code }) {
   }
 
   return (
-    <div className="my-3 w-full max-w-full overflow-hidden rounded-xl border border-white/[0.1] bg-[#090909] shadow-[0_10px_28px_-16px_rgba(0,0,0,0.9)]">
-      <div className="flex items-center justify-between border-b border-white/[0.08] bg-[#121212]/95 px-3.5 py-2">
+    <div className="my-3.5 w-full max-w-full overflow-hidden rounded-xl border border-[#F4EDED]/[0.12] bg-[#0A1120]">
+      <div className="flex items-center justify-between border-b border-[#F4EDED]/[0.1] bg-[#14213D]/60 px-3.5 py-2">
         <div className="flex items-center gap-2">
-          <span className="h-2 w-2 rounded-full bg-red-500/80" />
-          <span className="font-mono text-[11px] font-medium tracking-wide text-zinc-300 lowercase">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#FF6B5B]" />
+          <span className="font-mono text-[11px] font-medium tracking-wide text-[#F4EDED]/75 lowercase">
             {language || 'text'}
           </span>
         </div>
@@ -110,12 +110,12 @@ function CodeBlock({ language, code }) {
           type="button"
           onClick={handleCopy}
           aria-label="Copy code"
-          className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.04] px-2 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-red-500/40 hover:bg-red-600/15 hover:text-white active:scale-[0.97]"
+          className="inline-flex items-center gap-1.5 rounded-md border border-[#F4EDED]/[0.12] bg-[#F4EDED]/[0.04] px-2 py-1 text-[11px] font-medium text-[#F4EDED]/75 transition hover:border-[#FF6B5B]/45 hover:bg-[#FF6B5B]/15 hover:text-[#F4EDED] active:scale-[0.97]"
         >
           {copied ? (
             <>
-              <Check className="h-3 w-3 text-emerald-400" />
-              <span className="text-emerald-400">Copied!</span>
+              <Check className="h-3 w-3 text-emerald-300" />
+              <span className="text-emerald-300">Copied!</span>
             </>
           ) : (
             <>
@@ -133,10 +133,10 @@ function CodeBlock({ language, code }) {
           PreTag="div"
           customStyle={{
             margin: 0,
-            padding: '0.9rem 1rem',
-            background: '#090909',
+            padding: '0.95rem 1rem',
+            background: '#0A1120',
             fontSize: '0.8125rem',
-            lineHeight: '1.6',
+            lineHeight: '1.65',
           }}
           codeTagProps={{
             style: {
@@ -173,7 +173,7 @@ const markdownComponents = {
     return (
       <code
         {...props}
-        className="rounded-md border border-white/[0.09] bg-white/[0.06] px-1.5 py-0.5 font-mono text-[0.82em] text-red-200"
+        className="rounded-md border border-[#F4EDED]/[0.12] bg-[#14213D]/80 px-1.5 py-0.5 font-mono text-[0.83em] text-[#FF8C7F]"
       >
         {children}
       </code>
@@ -181,59 +181,59 @@ const markdownComponents = {
   },
   h1({ children }) {
     return (
-      <h1 className="mt-4 mb-2 text-lg font-semibold tracking-tight text-white first:mt-0">
+      <h1 className="mt-5 mb-2 text-lg font-semibold tracking-tight text-[#F4EDED] first:mt-0">
         {children}
       </h1>
     )
   },
   h2({ children }) {
     return (
-      <h2 className="mt-4 mb-2 border-b border-red-500/20 pb-1 text-base font-semibold tracking-tight text-white first:mt-0">
+      <h2 className="mt-5 mb-2 border-b border-[#F4EDED]/[0.12] pb-1.5 text-base font-semibold tracking-tight text-[#F4EDED] first:mt-0">
         {children}
       </h2>
     )
   },
   h3({ children }) {
     return (
-      <h3 className="mt-3 mb-1.5 text-sm font-semibold tracking-tight text-zinc-100 first:mt-0">
+      <h3 className="mt-4 mb-1.5 text-sm font-semibold tracking-tight text-[#F4EDED] first:mt-0">
         {children}
       </h3>
     )
   },
   h4({ children }) {
     return (
-      <h4 className="mt-3 mb-1 text-sm font-medium text-zinc-200 first:mt-0">
+      <h4 className="mt-3 mb-1 text-sm font-medium text-[#F4EDED]/90 first:mt-0">
         {children}
       </h4>
     )
   },
   p({ children }) {
     return (
-      <p className="my-2.5 leading-relaxed text-zinc-200 first:mt-0 last:mb-0">
+      <p className="my-2.5 leading-[1.7] text-[#F4EDED]/90 first:mt-0 last:mb-0">
         {children}
       </p>
     )
   },
   ul({ children }) {
     return (
-      <ul className="my-2.5 list-disc space-y-1 pl-5 text-zinc-200 marker:text-red-500/80 first:mt-0 last:mb-0">
+      <ul className="my-2.5 list-disc space-y-1.5 pl-5 text-[#F4EDED]/90 marker:text-[#FF6B5B] first:mt-0 last:mb-0">
         {children}
       </ul>
     )
   },
   ol({ children }) {
     return (
-      <ol className="my-2.5 list-decimal space-y-1 pl-5 text-zinc-200 marker:text-red-400 first:mt-0 last:mb-0">
+      <ol className="my-2.5 list-decimal space-y-1.5 pl-5 text-[#F4EDED]/90 marker:text-[#FF6B5B] first:mt-0 last:mb-0">
         {children}
       </ol>
     )
   },
   li({ children }) {
-    return <li className="leading-relaxed pl-0.5">{children}</li>
+    return <li className="pl-0.5 leading-[1.68]">{children}</li>
   },
   blockquote({ children }) {
     return (
-      <blockquote className="my-3 rounded-r-lg border-l-2 border-red-500/75 bg-red-950/20 py-2 pr-3 pl-3.5 text-zinc-300 italic first:mt-0 last:mb-0">
+      <blockquote className="my-3.5 rounded-r-lg border-l-2 border-[#FF6B5B] bg-[#14213D]/55 py-2 pr-3.5 pl-4 text-[#F4EDED]/80 italic first:mt-0 last:mb-0">
         {children}
       </blockquote>
     )
@@ -244,24 +244,24 @@ const markdownComponents = {
         href={href}
         target="_blank"
         rel="noopener noreferrer"
-        className="text-red-400 underline decoration-red-500/40 underline-offset-2 transition hover:text-red-300 hover:decoration-red-400"
+        className="text-[#FF8274] underline decoration-[#FF6B5B]/45 underline-offset-2 transition hover:text-[#F4EDED] hover:decoration-[#F4EDED]"
       >
         {children}
       </a>
     )
   },
   strong({ children }) {
-    return <strong className="font-semibold text-white">{children}</strong>
+    return <strong className="font-semibold text-[#F4EDED]">{children}</strong>
   },
   em({ children }) {
-    return <em className="italic text-zinc-200">{children}</em>
+    return <em className="italic text-[#F4EDED]/85">{children}</em>
   },
   hr() {
-    return <hr className="my-4 border-white/[0.09]" />
+    return <hr className="my-5 border-[#F4EDED]/[0.12]" />
   },
   table({ children }) {
     return (
-      <div className="my-3 w-full max-w-full overflow-x-auto rounded-xl border border-white/[0.09] bg-[#090909]/85 first:mt-0 last:mb-0">
+      <div className="my-3.5 w-full max-w-full overflow-x-auto rounded-xl border border-[#F4EDED]/[0.12] bg-[#0A1120]/90 first:mt-0 last:mb-0">
         <table className="w-full border-collapse text-left text-xs sm:text-[13px]">
           {children}
         </table>
@@ -270,26 +270,26 @@ const markdownComponents = {
   },
   thead({ children }) {
     return (
-      <thead className="border-b border-red-500/20 bg-red-950/20 text-zinc-100">
+      <thead className="border-b border-[#F4EDED]/[0.12] bg-[#14213D]/80 text-[#F4EDED]">
         {children}
       </thead>
     )
   },
   tbody({ children }) {
-    return <tbody className="divide-y divide-white/[0.06]">{children}</tbody>
+    return <tbody className="divide-y divide-[#F4EDED]/[0.08]">{children}</tbody>
   },
   tr({ children }) {
-    return <tr className="transition-colors hover:bg-white/[0.03]">{children}</tr>
+    return <tr className="transition-colors hover:bg-[#F4EDED]/[0.03]">{children}</tr>
   },
   th({ children }) {
     return (
-      <th className="px-3.5 py-2 font-semibold whitespace-nowrap text-zinc-100">
+      <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap text-[#F4EDED]">
         {children}
       </th>
     )
   },
   td({ children }) {
-    return <td className="px-3.5 py-2 align-top text-zinc-300">{children}</td>
+    return <td className="px-3.5 py-2.5 align-top text-[#F4EDED]/80">{children}</td>
   },
   input({ type, checked, ...props }) {
     if (type === 'checkbox') {
@@ -298,7 +298,7 @@ const markdownComponents = {
           type="checkbox"
           checked={Boolean(checked)}
           readOnly
-          className="mr-2 translate-y-px accent-red-500"
+          className="mr-2 translate-y-px accent-[#FF6B5B]"
         />
       )
     }
@@ -321,7 +321,7 @@ export default function MarkdownMessage({ content, streaming }) {
   const sanitizedContent = stripToolCalls(content, streaming)
 
   return (
-    <div className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-sm leading-relaxed text-zinc-200">
+    <div className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-[15px] leading-[1.7] text-[#F4EDED]/90">
       {sanitizedContent ? (
         <ReactMarkdown
           remarkPlugins={remarkPlugins}
@@ -334,7 +334,7 @@ export default function MarkdownMessage({ content, streaming }) {
       {streaming && (
         <span
           aria-label="Streaming"
-          className={`inline-block h-4 w-1.5 rounded-xs bg-red-500 align-middle animate-cursor-blink ${
+          className={`inline-block h-4 w-1.5 rounded-full bg-[#FF6B5B] align-middle animate-cursor-blink ${
             sanitizedContent ? 'mt-1.5' : 'my-0.5'
           }`}
         />
