@@ -2,8 +2,73 @@ import { useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
-import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism'
+import SyntaxHighlighter from 'react-syntax-highlighter/dist/esm/prism-light'
+import bash from 'react-syntax-highlighter/dist/esm/languages/prism/bash'
+import c from 'react-syntax-highlighter/dist/esm/languages/prism/c'
+import cpp from 'react-syntax-highlighter/dist/esm/languages/prism/cpp'
+import csharp from 'react-syntax-highlighter/dist/esm/languages/prism/csharp'
+import css from 'react-syntax-highlighter/dist/esm/languages/prism/css'
+import java from 'react-syntax-highlighter/dist/esm/languages/prism/java'
+import javascript from 'react-syntax-highlighter/dist/esm/languages/prism/javascript'
+import json from 'react-syntax-highlighter/dist/esm/languages/prism/json'
+import jsx from 'react-syntax-highlighter/dist/esm/languages/prism/jsx'
+import markdown from 'react-syntax-highlighter/dist/esm/languages/prism/markdown'
+import markup from 'react-syntax-highlighter/dist/esm/languages/prism/markup'
+import python from 'react-syntax-highlighter/dist/esm/languages/prism/python'
+import sql from 'react-syntax-highlighter/dist/esm/languages/prism/sql'
+import tsx from 'react-syntax-highlighter/dist/esm/languages/prism/tsx'
+import typescript from 'react-syntax-highlighter/dist/esm/languages/prism/typescript'
+import vscDarkPlus from 'react-syntax-highlighter/dist/esm/styles/prism/vsc-dark-plus'
+
+const REGISTERED_LANGUAGES = [
+  ['javascript', javascript],
+  ['jsx', jsx],
+  ['typescript', typescript],
+  ['tsx', tsx],
+  ['python', python],
+  ['java', java],
+  ['c', c],
+  ['cpp', cpp],
+  ['csharp', csharp],
+  ['css', css],
+  ['markup', markup],
+  ['json', json],
+  ['bash', bash],
+  ['sql', sql],
+  ['markdown', markdown],
+]
+
+for (const [name, definition] of REGISTERED_LANGUAGES) {
+  SyntaxHighlighter.registerLanguage(name, definition)
+}
+
+const SUPPORTED_LANGUAGES = new Set(REGISTERED_LANGUAGES.map(([name]) => name))
+
+const LANGUAGE_ALIASES = {
+  js: 'javascript',
+  mjs: 'javascript',
+  cjs: 'javascript',
+  ts: 'typescript',
+  py: 'python',
+  'c++': 'cpp',
+  cc: 'cpp',
+  cxx: 'cpp',
+  cs: 'csharp',
+  'c#': 'csharp',
+  html: 'markup',
+  xml: 'markup',
+  svg: 'markup',
+  sh: 'bash',
+  shell: 'bash',
+  zsh: 'bash',
+  md: 'markdown',
+}
+
+function resolveLanguage(language) {
+  const normalized = (language || '').trim().toLowerCase()
+  const mapped = LANGUAGE_ALIASES[normalized] || normalized
+  return SUPPORTED_LANGUAGES.has(mapped) ? mapped : 'text'
+}
 
 const codeBlockTheme = {
   ...vscDarkPlus,
@@ -63,7 +128,7 @@ function CodeBlock({ language, code }) {
 
       <div className="overflow-x-auto">
         <SyntaxHighlighter
-          language={language || 'text'}
+          language={resolveLanguage(language)}
           style={codeBlockTheme}
           PreTag="div"
           customStyle={{
