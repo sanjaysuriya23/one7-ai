@@ -28,7 +28,7 @@ export default function ChatSidebar({
   onDeleteChat,
 }) {
   const sidebarContent = (
-    <div className="flex h-full w-72 shrink-0 flex-col bg-[#070707]">
+    <div className="flex h-full w-72 max-w-full shrink-0 flex-col bg-[#070707] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
       {/* Sidebar header */}
       <div className="flex h-14 shrink-0 items-center justify-between border-b border-white/[0.08] px-4">
         <div className="flex items-center gap-2.5">

@@ -97,7 +97,7 @@ function CodeBlock({ language, code }) {
   }
 
   return (
-    <div className="my-3 overflow-hidden rounded-xl border border-white/[0.1] bg-[#090909] shadow-[0_10px_28px_-16px_rgba(0,0,0,0.9)]">
+    <div className="my-3 w-full max-w-full overflow-hidden rounded-xl border border-white/[0.1] bg-[#090909] shadow-[0_10px_28px_-16px_rgba(0,0,0,0.9)]">
       <div className="flex items-center justify-between border-b border-white/[0.08] bg-[#121212]/95 px-3.5 py-2">
         <div className="flex items-center gap-2">
           <span className="h-2 w-2 rounded-full bg-red-500/80" />
@@ -126,7 +126,7 @@ function CodeBlock({ language, code }) {
         </button>
       </div>
 
-      <div className="overflow-x-auto">
+      <div className="max-w-full overflow-x-auto">
         <SyntaxHighlighter
           language={resolveLanguage(language)}
           style={codeBlockTheme}
@@ -261,7 +261,7 @@ const markdownComponents = {
   },
   table({ children }) {
     return (
-      <div className="my-3 overflow-x-auto rounded-xl border border-white/[0.09] bg-[#090909]/85 first:mt-0 last:mb-0">
+      <div className="my-3 w-full max-w-full overflow-x-auto rounded-xl border border-white/[0.09] bg-[#090909]/85 first:mt-0 last:mb-0">
         <table className="w-full border-collapse text-left text-xs sm:text-[13px]">
           {children}
         </table>
@@ -310,7 +310,7 @@ const remarkPlugins = [remarkGfm]
 
 export default function MarkdownMessage({ content, streaming }) {
   return (
-    <div className="min-w-0 break-words text-sm leading-relaxed text-zinc-200">
+    <div className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-sm leading-relaxed text-zinc-200">
       {content ? (
         <ReactMarkdown
           remarkPlugins={remarkPlugins}
