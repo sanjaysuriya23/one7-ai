@@ -1,4 +1,15 @@
-import { Flame, MessageSquare, Plus, Trash2, X } from 'lucide-react'
+import {
+  Cloud,
+  CloudOff,
+  Flame,
+  Loader2,
+  LogIn,
+  LogOut,
+  MessageSquare,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react'
 
 function formatRelativeTime(timestamp) {
   if (!timestamp) return ''
@@ -22,10 +33,15 @@ export default function ChatSidebar({
   activeChatId,
   desktopOpen,
   mobileOpen,
+  user,
+  isSupabaseConfigured,
+  isSyncingCloud,
   onCloseMobile,
   onSelectChat,
   onNewChat,
   onDeleteChat,
+  onOpenAuth,
+  onSignOut,
 }) {
   const sidebarContent = (
     <div className="flex h-full w-72 max-w-full shrink-0 flex-col bg-[#070707] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
@@ -62,11 +78,16 @@ export default function ChatSidebar({
         </button>
       </div>
 
-      {/* Conversation list */}
+      {/* History label */}
       <div className="flex items-center justify-between px-4 pt-1 pb-2">
-        <span className="text-[10px] font-semibold tracking-[0.14em] text-zinc-500 uppercase">
-          History
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span className="text-[10px] font-semibold tracking-[0.14em] text-zinc-500 uppercase">
+            History
+          </span>
+          {user && isSyncingCloud && (
+            <Loader2 className="h-3 w-3 animate-spin text-red-400" />
+          )}
+        </div>
         {conversations.length > 0 && (
           <span className="font-mono text-[10px] text-zinc-600">
             {conversations.length}
@@ -154,9 +175,50 @@ export default function ChatSidebar({
         )}
       </nav>
 
-      {/* Subtle footer */}
-      <div className="shrink-0 border-t border-white/[0.06] px-4 py-2.5 text-[10px] text-zinc-600">
-        Stored locally in your browser
+      {/* Account / Sync footer */}
+      <div className="shrink-0 border-t border-white/[0.08] bg-[#060606] p-3">
+        {user ? (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-white/[0.025] px-2.5 py-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-red-500/30 bg-red-600/15">
+                <Cloud className="h-3.5 w-3.5 text-red-400" />
+              </div>
+              <div className="min-w-0">
+                <p
+                  title={user.email}
+                  className="truncate text-[11px] font-medium text-zinc-200"
+                >
+                  {user.email}
+                </p>
+                <p className="text-[10px] text-emerald-400/90">Cloud sync on</p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onSignOut}
+              title="Sign out"
+              aria-label="Sign out"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.03] text-zinc-400 transition hover:border-red-500/40 hover:bg-red-600/15 hover:text-red-200"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ) : isSupabaseConfigured ? (
+          <button
+            type="button"
+            onClick={onOpenAuth}
+            className="flex h-9 w-full items-center justify-center gap-2 rounded-xl border border-white/[0.1] bg-white/[0.03] px-3 text-xs font-medium text-zinc-200 transition hover:border-red-500/40 hover:bg-red-600/10 hover:text-white active:scale-[0.98]"
+          >
+            <LogIn className="h-3.5 w-3.5 text-red-400" />
+            <span>Sign in to sync</span>
+          </button>
+        ) : (
+          <div className="flex items-center gap-2 px-1 text-[10px] text-zinc-500">
+            <CloudOff className="h-3.5 w-3.5 shrink-0 text-zinc-600" />
+            <span>Stored locally in your browser</span>
+          </div>
+        )}
       </div>
     </div>
   )

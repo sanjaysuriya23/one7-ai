@@ -17,6 +17,7 @@ import {
   Square,
   Zap,
 } from 'lucide-react'
+import AuthModal from './components/AuthModal'
 import ChatSidebar from './components/ChatSidebar'
 import MarkdownMessage from './components/MarkdownMessage'
 import SettingsModal from './components/SettingsModal'
@@ -27,6 +28,15 @@ import {
   getAgentById,
 } from './data/agents'
 import { DEFAULT_MODEL, MODEL_GROUPS, getValidModelId } from './data/models'
+import {
+  clearAllCloudConversations,
+  deleteCloudConversation,
+  fetchCloudConversations,
+  insertCloudMessage,
+  updateCloudConversation,
+  upsertCloudConversation,
+} from './lib/chatSync'
+import { isSupabaseConfigured, supabase } from './lib/supabase'
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/+$/, '')
 const HEALTH_POLL_INTERVAL_MS = 10000
@@ -208,6 +218,9 @@ export default function App() {
   const [activeChatId, setActiveChatId] = useState(initialData.activeChatId)
   const [settings, setSettings] = useState(() => loadSettings())
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [authModalOpen, setAuthModalOpen] = useState(false)
+  const [user, setUser] = useState(null)
+  const [isSyncingCloud, setIsSyncingCloud] = useState(false)
   const [input, setInput] = useState('')
   const [model, setModel] = useState(initialData.model)
   const [isStreaming, setIsStreaming] = useState(false)
@@ -221,12 +234,94 @@ export default function App() {
   const messagesEndRef = useRef(null)
   const scrollContainerRef = useRef(null)
   const shouldAutoScrollRef = useRef(true)
+  const userIdRef = useRef(null)
+  const authSyncTokenRef = useRef(0)
 
   const activeConversation = conversations.find((c) => c.id === activeChatId) || null
   const messages = activeConversation?.messages ?? EMPTY_MESSAGES
 
-  // Persist conversations to localStorage
+  const syncSessionState = useCallback((session) => {
+    const nextUser = session?.user ?? null
+    const nextUserId = nextUser?.id ?? null
+    const previousUserId = userIdRef.current
+
+    setUser(nextUser)
+    if (nextUserId === previousUserId) return
+
+    userIdRef.current = nextUserId
+    const syncToken = ++authSyncTokenRef.current
+
+    abortControllerRef.current?.abort()
+    abortControllerRef.current = null
+    setIsStreaming(false)
+
+    if (nextUserId && isSupabaseConfigured && supabase) {
+      setIsSyncingCloud(true)
+      fetchCloudConversations(nextUserId)
+        .then(({ data, error }) => {
+          if (authSyncTokenRef.current !== syncToken) return
+          if (error) {
+            console.warn('[ONE7 AI] Cloud fetch failed:', error.message)
+            return
+          }
+          const normalized = sortConversations(
+            data.map((chat) => ({
+              ...chat,
+              model: getValidModelId(chat.model),
+            })),
+          )
+          setConversations(normalized)
+          const firstChat = normalized[0] ?? null
+          setActiveChatId(firstChat?.id ?? null)
+          if (firstChat?.model) {
+            setModel(firstChat.model)
+          }
+        })
+        .finally(() => {
+          if (authSyncTokenRef.current === syncToken) {
+            setIsSyncingCloud(false)
+          }
+        })
+      return
+    }
+
+    // Signed out: restore localStorage conversations cleanly
+    const localChats = loadConversations()
+    const localActiveId = loadInitialActiveChatId(localChats)
+    const localActiveChat = localChats.find((c) => c.id === localActiveId)
+    setConversations(localChats)
+    setActiveChatId(localActiveId)
+    setModel(localActiveChat?.model || DEFAULT_MODEL)
+    setIsSyncingCloud(false)
+  }, [])
+
+  // Restore Supabase Auth session & listen for auth changes
   useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return
+
+    let active = true
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (!active) return
+      syncSessionState(data?.session ?? null)
+    })
+
+    const { data: subscriptionData } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        if (!active) return
+        syncSessionState(session)
+      },
+    )
+
+    return () => {
+      active = false
+      subscriptionData?.subscription?.unsubscribe()
+    }
+  }, [syncSessionState])
+
+  // Persist conversations to localStorage only when signed out (fallback mode)
+  useEffect(() => {
+    if (user) return
     try {
       const serializable = conversations
         .filter((chat) => chat.messages.length > 0)
@@ -244,10 +339,11 @@ export default function App() {
     } catch {
       // Ignore storage quota or private-mode errors
     }
-  }, [conversations])
+  }, [conversations, user])
 
-  // Persist active conversation id
+  // Persist active conversation id when signed out
   useEffect(() => {
+    if (user) return
     try {
       if (activeChatId) {
         localStorage.setItem(ACTIVE_CHAT_KEY, activeChatId)
@@ -257,7 +353,7 @@ export default function App() {
     } catch {
       // Ignore storage errors
     }
-  }, [activeChatId])
+  }, [activeChatId, user])
 
   // Persist user settings to localStorage
   useEffect(() => {
@@ -371,6 +467,14 @@ export default function App() {
     [activeChatId, conversations],
   )
 
+  const handleSignOut = useCallback(async () => {
+    if (!supabase) return
+    abortControllerRef.current?.abort()
+    abortControllerRef.current = null
+    setIsStreaming(false)
+    await supabase.auth.signOut()
+  }, [])
+
   const handleDeleteChat = useCallback(
     (chatId) => {
       if (chatId === activeChatId) {
@@ -381,6 +485,9 @@ export default function App() {
         setInput('')
       }
       setConversations((prev) => prev.filter((chat) => chat.id !== chatId))
+      if (userIdRef.current) {
+        deleteCloudConversation(chatId, userIdRef.current)
+      }
     },
     [activeChatId],
   )
@@ -408,6 +515,14 @@ export default function App() {
             chat.id === activeChatId ? { ...chat, model: nextModel } : chat,
           ),
         )
+        if (userIdRef.current) {
+          updateCloudConversation({
+            id: activeChatId,
+            userId: userIdRef.current,
+            model: nextModel,
+            updatedAt: Date.now(),
+          })
+        }
       }
     },
     [activeChatId],
@@ -420,6 +535,10 @@ export default function App() {
     setActiveChatId(null)
     setConversations([])
     setInput('')
+    if (userIdRef.current) {
+      clearAllCloudConversations(userIdRef.current)
+      return
+    }
     try {
       localStorage.removeItem(STORAGE_KEY)
       localStorage.removeItem(ACTIVE_CHAT_KEY)
@@ -437,6 +556,14 @@ export default function App() {
             chat.id === activeChatId ? { ...chat, model: nextModel } : chat,
           ),
         )
+        if (userIdRef.current) {
+          updateCloudConversation({
+            id: activeChatId,
+            userId: userIdRef.current,
+            model: nextModel,
+            updatedAt: Date.now(),
+          })
+        }
       }
     },
     [activeChatId],
@@ -483,6 +610,11 @@ export default function App() {
         ? conversations.find((c) => c.id === activeChatId)
         : null
       const priorMessages = existingChat?.messages || []
+      const conversationTitle =
+        existingChat?.title && existingChat.title !== 'New Chat'
+          ? existingChat.title
+          : buildChatTitle(content)
+      const syncUserId = userIdRef.current
 
       const historyPayload = [
         ...priorMessages
@@ -501,10 +633,7 @@ export default function App() {
                 ? {
                     ...chat,
                     model,
-                    title:
-                      chat.title && chat.title !== 'New Chat'
-                        ? chat.title
-                        : buildChatTitle(content),
+                    title: conversationTitle,
                     updatedAt: now,
                     messages: [...chat.messages, userMessage, assistantMessage],
                   }
@@ -515,7 +644,7 @@ export default function App() {
 
         const newChat = {
           id: targetChatId,
-          title: buildChatTitle(content),
+          title: conversationTitle,
           model,
           updatedAt: now,
           messages: [userMessage, assistantMessage],
@@ -523,11 +652,29 @@ export default function App() {
         return sortConversations([newChat, ...prev])
       })
 
+      const cloudUserSynced = syncUserId
+        ? upsertCloudConversation({
+            id: targetChatId,
+            userId: syncUserId,
+            title: conversationTitle,
+            model,
+            updatedAt: now,
+          }).then(() =>
+            insertCloudMessage({
+              id: userMessage.id,
+              conversationId: targetChatId,
+              role: 'user',
+              content,
+            }),
+          )
+        : null
+
       setInput('')
       setIsStreaming(true)
 
       const controller = new AbortController()
       abortControllerRef.current = controller
+      let accumulated = ''
 
       try {
         const response = await fetch(`${API_BASE}/api/chat`, {
@@ -573,7 +720,6 @@ export default function App() {
         const reader = response.body.getReader()
         const decoder = new TextDecoder()
         let buffer = ''
-        let accumulated = ''
         let streamError = null
         let doneReceived = false
 
@@ -639,12 +785,33 @@ export default function App() {
             error: accumulated ? streamError : undefined,
             content: accumulated || streamError,
           }))
+          if (syncUserId && accumulated) {
+            cloudUserSynced?.finally(() => {
+              insertCloudMessage({
+                id: assistantMessage.id,
+                conversationId: targetChatId,
+                role: 'assistant',
+                content: accumulated,
+              })
+            })
+          }
         } else {
+          const finalContent = accumulated || 'No response received from the model.'
           updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
             ...msg,
             streaming: false,
-            content: accumulated || 'No response received from the model.',
+            content: finalContent,
           }))
+          if (syncUserId && accumulated) {
+            cloudUserSynced?.finally(() => {
+              insertCloudMessage({
+                id: assistantMessage.id,
+                conversationId: targetChatId,
+                role: 'assistant',
+                content: finalContent,
+              })
+            })
+          }
         }
       } catch (err) {
         if (err?.name === 'AbortError') {
@@ -670,6 +837,16 @@ export default function App() {
               }
             }),
           )
+          if (syncUserId && accumulated) {
+            cloudUserSynced?.finally(() => {
+              insertCloudMessage({
+                id: assistantMessage.id,
+                conversationId: targetChatId,
+                role: 'assistant',
+                content: accumulated,
+              })
+            })
+          }
           return
         }
 
@@ -728,10 +905,18 @@ export default function App() {
         activeChatId={activeChatId}
         desktopOpen={desktopSidebarOpen}
         mobileOpen={mobileSidebarOpen}
+        user={user}
+        isSupabaseConfigured={isSupabaseConfigured}
+        isSyncingCloud={isSyncingCloud}
         onCloseMobile={() => setMobileSidebarOpen(false)}
         onSelectChat={handleSelectChat}
         onNewChat={handleNewChat}
         onDeleteChat={handleDeleteChat}
+        onOpenAuth={() => {
+          setMobileSidebarOpen(false)
+          setAuthModalOpen(true)
+        }}
+        onSignOut={handleSignOut}
       />
 
       {/* Main chat shell */}
@@ -1084,10 +1269,17 @@ export default function App() {
         settings={settings}
         defaultSystemPrompt={DEFAULT_SYSTEM_PROMPT}
         conversationCount={conversations.filter((c) => c.messages.length > 0).length}
+        isCloudSynced={Boolean(user)}
         onClose={() => setSettingsOpen(false)}
         onUpdateSettings={handleUpdateSettings}
         onSelectAgent={handleSelectAgent}
         onClearAllChats={handleClearAllChats}
+      />
+
+      {/* Supabase Auth modal */}
+      <AuthModal
+        isOpen={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
       />
     </div>
   )

@@ -31,6 +31,7 @@ export default function SettingsModal({
   settings,
   defaultSystemPrompt,
   conversationCount,
+  isCloudSynced,
   onClose,
   onUpdateSettings,
   onSelectAgent,
@@ -252,10 +253,12 @@ export default function SettingsModal({
                   </p>
                   <p className="mt-0.5 text-[11px] text-zinc-400">
                     {conversationCount === 0
-                      ? 'No saved conversations in local storage.'
+                      ? isCloudSynced
+                        ? 'No saved conversations in your cloud account.'
+                        : 'No saved conversations in local storage.'
                       : `${conversationCount} saved ${
                           conversationCount === 1 ? 'conversation' : 'conversations'
-                        } stored in this browser.`}
+                        } ${isCloudSynced ? 'synced to Supabase.' : 'stored in this browser.'}`}
                   </p>
                 </div>
 
@@ -292,7 +295,9 @@ export default function SettingsModal({
 
               {confirmingClear && (
                 <p className="mt-2.5 border-t border-red-500/15 pt-2 text-[11px] text-red-300/90">
-                  This permanently removes all saved conversations from this browser.
+                  {isCloudSynced
+                    ? 'This permanently deletes all conversations from your Supabase account.'
+                    : 'This permanently removes all saved conversations from this browser.'}
                 </p>
               )}
             </div>
