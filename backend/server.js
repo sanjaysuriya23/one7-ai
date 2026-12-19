@@ -77,12 +77,132 @@ function isRetryableProviderError(error) {
   );
 }
 
+const MODELS_CACHE_TTL_MS = 10 * 60 * 1000;
+const UTILITY_MODEL_PATTERN =
+  /embed|rerank|guard|moderat|whisper|tts|lyria|audio-only|ocr/i;
+let cachedFreeModels = null;
+let cachedFreeModelsAt = 0;
+
+function formatContextLabel(length) {
+  const num = Number(length);
+  if (!Number.isFinite(num) || num <= 0) return "";
+  if (num >= 1_000_000) return `${Math.round(num / 1_000_000)}M`;
+  if (num >= 1000) return `${Math.round(num / 1000)}K`;
+  return String(num);
+}
+
+function formatProviderName(modelId) {
+  const raw = String(modelId || "")
+    .replace(/^~/, "")
+    .split("/")[0];
+  if (!raw) return "OpenRouter";
+  const map = {
+    openrouter: "OpenRouter",
+    "z-ai": "Z.ai",
+    nvidia: "NVIDIA",
+    google: "Google",
+    recursive: "Recursive",
+    liquid: "LiquidAI",
+    "prime-intellect": "Prime Intellect",
+    scaledown: "ScaleDown",
+    "meta-llama": "Meta",
+    deepseek: "DeepSeek",
+    qwen: "Qwen",
+    mistralai: "Mistral",
+  };
+  return map[raw.toLowerCase()] || raw;
+}
+
+function normalizeLiveModel(entry) {
+  const id = String(entry?.id || "").trim();
+  const contextLength = Number(entry?.context_length) || 0;
+  const cleanName = String(entry?.name || id)
+    .replace(/^[^:]+:\s*/, "")
+    .replace(/\s*\(free\)\s*$/i, "")
+    .trim();
+  const context = formatContextLabel(contextLength);
+  return {
+    id,
+    label: context ? `${cleanName} (${context})` : cleanName,
+    shortLabel: cleanName,
+    provider: formatProviderName(id),
+    contextLength,
+    context,
+    group: "Live Free Models",
+  };
+}
+
+function isFreeChatModel(entry) {
+  const id = String(entry?.id || "").trim();
+  if (!id || UTILITY_MODEL_PATTERN.test(id)) return false;
+  if (id === "openrouter/free" || id.endsWith(":free")) return true;
+  const promptPrice = Number(entry?.pricing?.prompt);
+  const completionPrice = Number(entry?.pricing?.completion);
+  return (
+    Number.isFinite(promptPrice) &&
+    Number.isFinite(completionPrice) &&
+    promptPrice === 0 &&
+    completionPrice === 0
+  );
+}
+
 app.get("/api/health", (_req, res) => {
   res.json({
     status: "ok",
     app: "ONE7 AI",
     keyConfigured: Boolean(process.env.OPENROUTER_API_KEY?.trim()),
   });
+});
+
+app.get("/api/models", async (_req, res) => {
+  const now = Date.now();
+  if (cachedFreeModels && now - cachedFreeModelsAt < MODELS_CACHE_TTL_MS) {
+    return res.json({
+      models: cachedFreeModels,
+      source: "cache",
+      updatedAt: cachedFreeModelsAt,
+    });
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    const response = await fetch("https://openrouter.ai/api/v1/models", {
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+
+    if (!response.ok) {
+      throw new Error(`OpenRouter responded with HTTP ${response.status}`);
+    }
+
+    const payload = await response.json();
+    const rows = Array.isArray(payload?.data) ? payload.data : [];
+    const models = rows
+      .filter(isFreeChatModel)
+      .map(normalizeLiveModel)
+      .sort((a, b) => (b.contextLength || 0) - (a.contextLength || 0));
+
+    cachedFreeModels = models;
+    cachedFreeModelsAt = now;
+
+    return res.json({
+      models,
+      source: "live",
+      updatedAt: now,
+    });
+  } catch (error) {
+    if (cachedFreeModels) {
+      return res.json({
+        models: cachedFreeModels,
+        source: "stale-cache",
+        updatedAt: cachedFreeModelsAt,
+      });
+    }
+    return res.status(502).json({
+      error: error?.message || "Unable to fetch live free models from OpenRouter.",
+    });
+  }
 });
 
 app.post("/api/chat", async (req, res) => {

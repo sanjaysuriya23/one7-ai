@@ -2,24 +2,33 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
   ArrowUp,
+  AudioLines,
   Check,
-  ChevronDown,
   Copy,
+  Mic,
   PanelLeft,
   Plus,
   Settings,
   Square,
+  Volume2,
 } from 'lucide-react'
 import AuthModal from './components/AuthModal'
 import ChatSidebar from './components/ChatSidebar'
+import LiveVoiceOverlay from './components/LiveVoiceOverlay'
 import MarkdownMessage from './components/MarkdownMessage'
+import ModelPicker from './components/ModelPicker'
 import SettingsModal from './components/SettingsModal'
 import {
   DEFAULT_AGENT_ID,
   DEFAULT_SYSTEM_PROMPT,
   getAgentById,
 } from './data/agents'
-import { DEFAULT_MODEL, MODEL_GROUPS, getValidModelId } from './data/models'
+import {
+  DEFAULT_MODEL,
+  MODELS,
+  fetchLiveFreeModels,
+  getValidModelId,
+} from './data/models'
 import {
   clearAllCloudConversations,
   deleteCloudConversation,
@@ -29,6 +38,14 @@ import {
   upsertCloudConversation,
 } from './lib/chatSync'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
+import {
+  getSpeechErrorMessage,
+  getSpeechRecognitionConstructor,
+  isSpeechRecognitionSupported,
+  isSpeechSynthesisSupported,
+  speakText,
+  stopSpeaking,
+} from './lib/voice'
 
 const DEFAULT_API_BASE = import.meta.env.PROD
   ? 'https://one7-ai-api.onrender.com'
@@ -198,6 +215,24 @@ export default function App() {
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
 
+  // Live free model catalog
+  const [modelsCatalog, setModelsCatalog] = useState(MODELS)
+  const [isSyncingModels, setIsSyncingModels] = useState(false)
+  const [modelsSyncedLive, setModelsSyncedLive] = useState(false)
+
+  // Voice input / Live Voice / TTS state
+  const [isDictating, setIsDictating] = useState(false)
+  const [interimTranscript, setInterimTranscript] = useState('')
+  const [voiceError, setVoiceError] = useState('')
+  const [speakingMessageId, setSpeakingMessageId] = useState(null)
+  const [liveVoiceOpen, setLiveVoiceOpen] = useState(false)
+  const [liveVoiceState, setLiveVoiceState] = useState('idle')
+  const [liveTranscript, setLiveTranscript] = useState('')
+  const [liveReplyPreview, setLiveReplyPreview] = useState('')
+  const [liveVoiceError, setLiveVoiceError] = useState('')
+  const [voiceAutoSend, setVoiceAutoSend] = useState(true)
+  const [voiceMuted, setVoiceMuted] = useState(false)
+
   const abortControllerRef = useRef(null)
   const textareaRef = useRef(null)
   const messagesEndRef = useRef(null)
@@ -205,6 +240,319 @@ export default function App() {
   const shouldAutoScrollRef = useRef(true)
   const userIdRef = useRef(null)
   const authSyncTokenRef = useRef(0)
+
+  const recognitionRef = useRef(null)
+  const autoSendTimerRef = useRef(null)
+  const liveTranscriptRef = useRef('')
+  const liveVoiceOpenRef = useRef(false)
+  const voiceAutoSendRef = useRef(true)
+  const voiceMutedRef = useRef(false)
+  const sendMessageRef = useRef(null)
+
+  useEffect(() => {
+    liveVoiceOpenRef.current = liveVoiceOpen
+  }, [liveVoiceOpen])
+
+  useEffect(() => {
+    voiceAutoSendRef.current = voiceAutoSend
+  }, [voiceAutoSend])
+
+  useEffect(() => {
+    voiceMutedRef.current = voiceMuted
+  }, [voiceMuted])
+
+  // Sync live free models from backend / OpenRouter on mount
+  useEffect(() => {
+    let active = true
+    fetchLiveFreeModels(API_BASE).then((result) => {
+      if (!active) return
+      setModelsCatalog(result.models)
+      setModelsSyncedLive(result.synced)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  // Cleanup recognition & TTS on unmount
+  useEffect(() => {
+    return () => {
+      clearTimeout(autoSendTimerRef.current)
+      try {
+        recognitionRef.current?.abort()
+      } catch {
+        // Ignore cleanup errors
+      }
+      stopSpeaking()
+    }
+  }, [])
+
+  const handleRefreshModels = useCallback(async () => {
+    setIsSyncingModels(true)
+    try {
+      const result = await fetchLiveFreeModels(API_BASE)
+      setModelsCatalog(result.models)
+      setModelsSyncedLive(result.synced)
+    } finally {
+      setIsSyncingModels(false)
+    }
+  }, [])
+
+  const stopRecognition = useCallback(() => {
+    clearTimeout(autoSendTimerRef.current)
+    autoSendTimerRef.current = null
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop()
+      } catch {
+        // Already stopped
+      }
+      recognitionRef.current = null
+    }
+  }, [])
+
+  const startLiveListening = useCallback(() => {
+    const RecognitionCtor = getSpeechRecognitionConstructor()
+    if (!RecognitionCtor) {
+      setLiveVoiceState('error')
+      setLiveVoiceError(
+        'Voice input is not supported in this browser. Try Chrome, Edge, or Android WebView.',
+      )
+      return
+    }
+
+    stopSpeaking()
+    setSpeakingMessageId(null)
+    stopRecognition()
+    setLiveVoiceError('')
+    setLiveTranscript('')
+    liveTranscriptRef.current = ''
+    setLiveVoiceState('listening')
+
+    const recognition = new RecognitionCtor()
+    recognition.lang = 'en-US'
+    recognition.continuous = true
+    recognition.interimResults = true
+    recognitionRef.current = recognition
+
+    let finalText = ''
+    let dispatched = false
+
+    const dispatchFinalTranscript = () => {
+      if (dispatched) return
+      const text = liveTranscriptRef.current.trim()
+      if (!text) return
+      dispatched = true
+      clearTimeout(autoSendTimerRef.current)
+      autoSendTimerRef.current = null
+      try {
+        recognition.stop()
+      } catch {
+        // Ignore
+      }
+      recognitionRef.current = null
+      setLiveTranscript(text)
+      setLiveVoiceState('thinking')
+      sendMessageRef.current?.(text, { fromVoice: true })
+    }
+
+    recognition.onresult = (event) => {
+      let interim = ''
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        const result = event.results[i]
+        const phrase = result[0]?.transcript || ''
+        if (result.isFinal) {
+          finalText += (finalText ? ' ' : '') + phrase.trim()
+        } else {
+          interim += phrase
+        }
+      }
+      const combined = `${finalText}${finalText && interim ? ' ' : ''}${interim}`.trim()
+      liveTranscriptRef.current = combined
+      setLiveTranscript(combined)
+
+      if (voiceAutoSendRef.current && combined) {
+        clearTimeout(autoSendTimerRef.current)
+        autoSendTimerRef.current = setTimeout(dispatchFinalTranscript, 1400)
+      }
+    }
+
+    recognition.onerror = (event) => {
+      clearTimeout(autoSendTimerRef.current)
+      recognitionRef.current = null
+      const msg = getSpeechErrorMessage(event?.error)
+      if (!msg) return
+      setLiveVoiceError(msg)
+      setLiveVoiceState('error')
+    }
+
+    recognition.onend = () => {
+      if (recognitionRef.current === recognition) {
+        recognitionRef.current = null
+      }
+      if (!dispatched && liveVoiceOpenRef.current) {
+        if (liveTranscriptRef.current.trim() && voiceAutoSendRef.current) {
+          dispatchFinalTranscript()
+        } else {
+          setLiveVoiceState((prev) => (prev === 'listening' ? 'idle' : prev))
+        }
+      }
+    }
+
+    try {
+      recognition.start()
+    } catch {
+      recognitionRef.current = null
+      setLiveVoiceState('error')
+      setLiveVoiceError('Unable to start microphone. Please allow mic permissions.')
+    }
+  }, [stopRecognition])
+
+  const handleToggleDictation = useCallback(() => {
+    setVoiceError('')
+
+    if (isDictating) {
+      stopRecognition()
+      setIsDictating(false)
+      setInterimTranscript('')
+      return
+    }
+
+    if (!isSpeechRecognitionSupported()) {
+      setVoiceError('Voice input is not supported in this browser.')
+      return
+    }
+
+    const RecognitionCtor = getSpeechRecognitionConstructor()
+    stopSpeaking()
+    setSpeakingMessageId(null)
+    stopRecognition()
+
+    const recognition = new RecognitionCtor()
+    recognition.lang = 'en-US'
+    recognition.continuous = false
+    recognition.interimResults = true
+    recognitionRef.current = recognition
+
+    setIsDictating(true)
+    setInterimTranscript('')
+
+    recognition.onresult = (event) => {
+      let interim = ''
+      let finalChunk = ''
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        const phrase = event.results[i][0]?.transcript || ''
+        if (event.results[i].isFinal) {
+          finalChunk += phrase
+        } else {
+          interim += phrase
+        }
+      }
+      if (finalChunk.trim()) {
+        setInput((prev) => {
+          const base = prev.trimEnd()
+          return base ? `${base} ${finalChunk.trim()}` : finalChunk.trim()
+        })
+      }
+      setInterimTranscript(interim.trim())
+    }
+
+    recognition.onerror = (event) => {
+      const msg = getSpeechErrorMessage(event?.error)
+      if (msg) setVoiceError(msg)
+      setIsDictating(false)
+      setInterimTranscript('')
+      recognitionRef.current = null
+    }
+
+    recognition.onend = () => {
+      setIsDictating(false)
+      setInterimTranscript('')
+      if (recognitionRef.current === recognition) {
+        recognitionRef.current = null
+      }
+    }
+
+    try {
+      recognition.start()
+    } catch {
+      setIsDictating(false)
+      setVoiceError('Unable to start microphone. Check mic permission.')
+      recognitionRef.current = null
+    }
+  }, [isDictating, stopRecognition])
+
+  const handleSpeakMessage = useCallback(
+    (msgId, text) => {
+      if (speakingMessageId === msgId) {
+        stopSpeaking()
+        setSpeakingMessageId(null)
+        return
+      }
+      setVoiceError('')
+      speakText(text, {
+        onStart: () => setSpeakingMessageId(msgId),
+        onEnd: () =>
+          setSpeakingMessageId((prev) => (prev === msgId ? null : prev)),
+        onError: (msg) => {
+          setSpeakingMessageId(null)
+          setVoiceError(msg)
+        },
+      })
+    },
+    [speakingMessageId],
+  )
+
+  const handleOpenLiveVoice = useCallback(() => {
+    setVoiceError('')
+    setIsDictating(false)
+    setInterimTranscript('')
+    setLiveReplyPreview('')
+    setLiveVoiceOpen(true)
+    liveVoiceOpenRef.current = true
+    startLiveListening()
+  }, [startLiveListening])
+
+  const handleCloseLiveVoice = useCallback(() => {
+    liveVoiceOpenRef.current = false
+    setLiveVoiceOpen(false)
+    stopRecognition()
+    stopSpeaking()
+    setSpeakingMessageId(null)
+    setLiveVoiceState('idle')
+    setLiveTranscript('')
+    setLiveReplyPreview('')
+    setLiveVoiceError('')
+  }, [stopRecognition])
+
+  const handleLivePrimaryAction = useCallback(() => {
+    if (liveVoiceState === 'listening') {
+      const text = liveTranscriptRef.current.trim()
+      stopRecognition()
+      if (text) {
+        setLiveVoiceState('thinking')
+        sendMessageRef.current?.(text, { fromVoice: true })
+      } else {
+        setLiveVoiceState('idle')
+      }
+      return
+    }
+
+    if (liveVoiceState === 'speaking') {
+      stopSpeaking()
+      setSpeakingMessageId(null)
+      startLiveListening()
+      return
+    }
+
+    if (liveVoiceState === 'thinking') {
+      abortControllerRef.current?.abort()
+      setLiveVoiceState('idle')
+      return
+    }
+
+    startLiveListening()
+  }, [liveVoiceState, startLiveListening, stopRecognition])
 
   const activeConversation = conversations.find((c) => c.id === activeChatId) || null
   const messages = activeConversation?.messages ?? EMPTY_MESSAGES
@@ -673,6 +1021,10 @@ export default function App() {
             isError: true,
             content: errorText,
           }))
+          if (liveVoiceOpenRef.current) {
+            setLiveVoiceError(errorText)
+            setLiveVoiceState('error')
+          }
           return
         }
 
@@ -754,6 +1106,10 @@ export default function App() {
             error: accumulated ? streamError : undefined,
             content: accumulated || streamError,
           }))
+          if (liveVoiceOpenRef.current) {
+            setLiveVoiceError(streamError)
+            setLiveVoiceState('error')
+          }
           if (syncUserId && accumulated) {
             cloudUserSynced?.finally(() => {
               insertCloudMessage({
@@ -780,6 +1136,30 @@ export default function App() {
                 content: finalContent,
               })
             })
+          }
+
+          if (liveVoiceOpenRef.current) {
+            setLiveReplyPreview(finalContent)
+            if (!voiceMutedRef.current && isSpeechSynthesisSupported() && accumulated) {
+              setLiveVoiceState('speaking')
+              speakText(finalContent, {
+                onStart: () => setSpeakingMessageId(assistantMessage.id),
+                onEnd: () => {
+                  setSpeakingMessageId(null)
+                  if (liveVoiceOpenRef.current) {
+                    setLiveVoiceState('idle')
+                  }
+                },
+                onError: () => {
+                  setSpeakingMessageId(null)
+                  if (liveVoiceOpenRef.current) {
+                    setLiveVoiceState('idle')
+                  }
+                },
+              })
+            } else {
+              setLiveVoiceState('idle')
+            }
           }
         }
       } catch (err) {
@@ -831,6 +1211,10 @@ export default function App() {
           error: msg.content ? errorMessage : undefined,
           content: msg.content || errorMessage,
         }))
+        if (liveVoiceOpenRef.current) {
+          setLiveVoiceError(errorMessage)
+          setLiveVoiceState('error')
+        }
       } finally {
         if (abortControllerRef.current === controller) {
           abortControllerRef.current = null
@@ -840,6 +1224,10 @@ export default function App() {
     },
     [activeChatId, conversations, isStreaming, model, settings, updateAssistantMessage],
   )
+
+  useEffect(() => {
+    sendMessageRef.current = sendMessage
+  }, [sendMessage])
 
   const handleSubmit = (e) => {
     e.preventDefault()
@@ -921,35 +1309,16 @@ export default function App() {
             </div>
 
             <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 sm:gap-2">
-              {/* Model selector */}
-              <div className="relative min-w-0 flex-1 max-w-[180px] sm:max-w-[260px]">
-                <select
-                  aria-label="Select model"
-                  value={model}
-                  onChange={(e) => handleModelChange(e.target.value)}
-                  disabled={isStreaming}
-                  className="h-8 w-full cursor-pointer appearance-none truncate rounded-lg border border-white/[0.14] bg-[#0A0A0A] pr-7 pl-2.5 text-xs font-medium text-white transition outline-none hover:border-white/30 focus:border-white/55 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {MODEL_GROUPS.map((group) => (
-                    <optgroup
-                      key={group.label}
-                      label={group.label}
-                      className="bg-[#000000] text-white/50"
-                    >
-                      {group.models.map((m) => (
-                        <option
-                          key={m.id}
-                          value={m.id}
-                          className="bg-[#0A0A0A] text-white"
-                        >
-                          {m.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-                <ChevronDown className="pointer-events-none absolute top-1/2 right-2 h-3.5 w-3.5 -translate-y-1/2 text-white/50" />
-              </div>
+              {/* Responsive Model selector */}
+              <ModelPicker
+                models={modelsCatalog}
+                value={model}
+                disabled={isStreaming}
+                isSyncing={isSyncingModels}
+                syncedLive={modelsSyncedLive}
+                onChange={handleModelChange}
+                onRefresh={handleRefreshModels}
+              />
 
               {/* Settings button */}
               <button
@@ -1059,9 +1428,9 @@ export default function App() {
                           </div>
                         )}
 
-                        {/* Subtle copy action */}
+                        {/* Subtle copy & TTS actions */}
                         {!msg.streaming && msg.content && (
-                          <div className="mt-1.5 flex items-center gap-2 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                          <div className="mt-1.5 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
                             <button
                               type="button"
                               onClick={() => handleCopy(msg.id, msg.content)}
@@ -1079,6 +1448,35 @@ export default function App() {
                                 </>
                               )}
                             </button>
+
+                            {isSpeechSynthesisSupported() && (
+                              <button
+                                type="button"
+                                onClick={() => handleSpeakMessage(msg.id, msg.content)}
+                                aria-label={
+                                  speakingMessageId === msg.id
+                                    ? 'Stop reading aloud'
+                                    : 'Read message aloud'
+                                }
+                                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition hover:bg-[#141414] hover:text-white ${
+                                  speakingMessageId === msg.id
+                                    ? 'text-white'
+                                    : 'text-white/45'
+                                }`}
+                              >
+                                {speakingMessageId === msg.id ? (
+                                  <>
+                                    <Square className="h-2.5 w-2.5 fill-current" />
+                                    <span>Stop</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Volume2 className="h-3 w-3" />
+                                    <span>Speak</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>
@@ -1094,7 +1492,25 @@ export default function App() {
         {/* Airy floating bottom composer */}
         <footer className="relative z-20 shrink-0 px-3.5 pt-2 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:px-6 sm:pb-5">
           <form onSubmit={handleSubmit} className="mx-auto w-full max-w-3xl">
-            <div className="relative flex items-end gap-2 rounded-2xl border border-white/[0.14] bg-[#0A0A0A] p-2 shadow-[0_14px_38px_-18px_rgba(0,0,0,0.9)] transition focus-within:border-white/40">
+            {(isDictating || voiceError) && (
+              <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-white/[0.14] bg-[#0A0A0A] px-3 py-1.5 text-xs">
+                {voiceError ? (
+                  <span className="flex items-center gap-1.5 text-white/85">
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0 text-white" />
+                    <span>{voiceError}</span>
+                  </span>
+                ) : (
+                  <span className="flex min-w-0 items-center gap-2 text-white/75">
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-white animate-pulse" />
+                    <span className="truncate">
+                      {interimTranscript || 'Listening…'}
+                    </span>
+                  </span>
+                )}
+              </div>
+            )}
+
+            <div className="relative flex items-end gap-1.5 rounded-2xl border border-white/[0.14] bg-[#0A0A0A] p-2 shadow-[0_14px_38px_-18px_rgba(0,0,0,0.9)] transition focus-within:border-white/40 sm:gap-2">
               <textarea
                 ref={textareaRef}
                 rows={1}
@@ -1102,8 +1518,24 @@ export default function App() {
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder="Ask anything…"
-                className="max-h-[160px] min-h-[40px] min-w-0 flex-1 resize-none bg-transparent px-3 py-2 text-base leading-relaxed text-white placeholder-white/40 outline-none sm:max-h-[180px] sm:text-[15px]"
+                className="max-h-[160px] min-h-[40px] min-w-0 flex-1 resize-none bg-transparent px-2.5 py-2 text-base leading-relaxed text-white placeholder-white/40 outline-none sm:max-h-[180px] sm:px-3 sm:text-[15px]"
               />
+
+              {/* Voice dictation mic button */}
+              <button
+                type="button"
+                onClick={handleToggleDictation}
+                disabled={isStreaming}
+                title={isDictating ? 'Stop voice input' : 'Voice input'}
+                aria-label={isDictating ? 'Stop voice input' : 'Start voice input'}
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition active:scale-[0.95] disabled:cursor-not-allowed disabled:opacity-40 ${
+                  isDictating
+                    ? 'border border-white bg-white text-black'
+                    : 'text-white/60 hover:bg-[#141414] hover:text-white'
+                }`}
+              >
+                <Mic className="h-4 w-4" />
+              </button>
 
               {isStreaming ? (
                 <button
@@ -1116,15 +1548,24 @@ export default function App() {
                   <Square className="h-3.5 w-3.5 fill-current" />
                   <span className="hidden sm:inline">Stop</span>
                 </button>
-              ) : (
+              ) : canSend ? (
                 <button
                   type="submit"
-                  disabled={!canSend}
                   title="Send message"
                   aria-label="Send message"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-black transition hover:bg-white/85 active:scale-[0.95] disabled:cursor-not-allowed disabled:bg-white/[0.08] disabled:text-white/30"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-black transition hover:bg-white/85 active:scale-[0.95]"
                 >
                   <ArrowUp className="h-4 w-4 stroke-[2.25]" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleOpenLiveVoice}
+                  title="Live Voice mode"
+                  aria-label="Open Live Voice mode"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-black transition hover:bg-white/85 active:scale-[0.95]"
+                >
+                  <AudioLines className="h-4 w-4" />
                 </button>
               )}
             </div>
@@ -1148,6 +1589,27 @@ export default function App() {
       <AuthModal
         isOpen={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
+      />
+
+      {/* Gemini-style Live Voice overlay */}
+      <LiveVoiceOverlay
+        isOpen={liveVoiceOpen}
+        voiceState={liveVoiceState}
+        transcript={liveTranscript}
+        replyPreview={liveReplyPreview}
+        error={liveVoiceError}
+        autoSend={voiceAutoSend}
+        muted={voiceMuted}
+        onToggleAutoSend={() => setVoiceAutoSend((prev) => !prev)}
+        onToggleMute={() => {
+          setVoiceMuted((prev) => {
+            const next = !prev
+            if (next) stopSpeaking()
+            return next
+          })
+        }}
+        onPrimaryAction={handleLivePrimaryAction}
+        onClose={handleCloseLiveVoice}
       />
     </div>
   )

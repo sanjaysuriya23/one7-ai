@@ -81,10 +81,55 @@
   }
 }
 
+@keyframes voiceBreath {
+  0%, 100% {
+    transform: scale(0.95);
+    opacity: 0.4;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 0.9;
+  }
+}
+
+@keyframes voiceWave {
+  0%, 100% {
+    transform: scale(0.9);
+    opacity: 0.16;
+  }
+  50% {
+    transform: scale(1.42);
+    opacity: 0.42;
+  }
+}
+
+@keyframes voiceBar {
+  0%, 100% {
+    transform: scaleY(0.35);
+    opacity: 0.5;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
 .animate-fade-up {
   animation: fadeUp 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-cursor-blink {
   animation: cursorBlink 0.9s infinite;
+}
+
+.animate-voice-breath {
+  animation: voiceBreath 2.2s ease-in-out infinite;
+}
+
+.animate-voice-wave {
+  animation: voiceWave 1.7s ease-in-out infinite;
+}
+
+.animate-voice-bar {
+  animation: voiceBar 0.95s ease-in-out infinite;
 }
