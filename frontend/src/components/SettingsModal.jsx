@@ -79,25 +79,25 @@ export default function SettingsModal({
       {/* Backdrop */}
       <div
         onClick={handleClose}
-        className="fixed inset-0 bg-[#070B16]/80 backdrop-blur-xs transition-opacity"
+        className="fixed inset-0 bg-[#0C0204]/80 backdrop-blur-xs transition-opacity"
       />
 
       {/* Modal panel */}
-      <div className="relative z-10 flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[#F4EDED]/[0.14] bg-[#14213D] shadow-[0_24px_80px_-16px_rgba(0,0,0,0.68)] animate-fade-up">
+      <div className="relative z-10 flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[#FFF0DC]/[0.14] bg-[#1F080B] shadow-[0_24px_80px_-16px_rgba(0,0,0,0.68)] animate-fade-up">
         {/* Header */}
-        <div className="flex shrink-0 items-center justify-between border-b border-[#F4EDED]/[0.1] px-5 py-4">
+        <div className="flex shrink-0 items-center justify-between border-b border-[#FFF0DC]/[0.1] px-5 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FF6B5B]/15 text-[#FF6B5B]">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#9E141F]/15 text-[#E06C75]">
               <Settings className="h-4 w-4" />
             </div>
             <div>
               <h2
                 id="settings-modal-title"
-                className="text-sm font-semibold tracking-wide text-[#F4EDED]"
+                className="text-sm font-semibold tracking-wide text-[#FFF0DC]"
               >
                 Settings
               </h2>
-              <p className="text-[11px] text-[#F4EDED]/60">
+              <p className="text-[11px] text-[#FFF0DC]/60">
                 Tune ONE7 AI preferences and view app info
               </p>
             </div>
@@ -107,7 +107,7 @@ export default function SettingsModal({
             type="button"
             onClick={handleClose}
             aria-label="Close settings"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#F4EDED]/60 transition hover:bg-[#F4EDED]/[0.08] hover:text-[#F4EDED]"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#FFF0DC]/60 transition hover:bg-[#FFF0DC]/[0.08] hover:text-[#FFF0DC]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -118,11 +118,11 @@ export default function SettingsModal({
           {/* AI Agent Presets */}
           <div>
             <div className="mb-2.5 flex items-center justify-between">
-              <span className="text-xs font-semibold tracking-wide text-[#F4EDED]">
+              <span className="text-xs font-semibold tracking-wide text-[#FFF0DC]">
                 Agent Presets
               </span>
               {settings.agentId === 'custom' && (
-                <span className="rounded-md border border-[#F4EDED]/[0.14] bg-[#0D1528]/60 px-2 py-0.5 text-[10px] font-medium text-[#F4EDED]/65">
+                <span className="rounded-md border border-[#FFF0DC]/[0.14] bg-[#120406]/60 px-2 py-0.5 text-[10px] font-medium text-[#FFF0DC]/65">
                   Custom
                 </span>
               )}
@@ -140,13 +140,13 @@ export default function SettingsModal({
                     title={`${agent.tagline} · temp ${agent.temperature.toFixed(1)}`}
                     className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition active:scale-[0.98] ${
                       isActive
-                        ? 'border-[#FF6B5B]/70 bg-[#FF6B5B]/18 text-[#F4EDED]'
-                        : 'border-[#F4EDED]/[0.12] bg-[#0D1528]/55 text-[#F4EDED]/75 hover:border-[#F4EDED]/30 hover:text-[#F4EDED]'
+                        ? 'border-[#9E141F]/70 bg-[#9E141F]/18 text-[#FFF0DC]'
+                        : 'border-[#FFF0DC]/[0.12] bg-[#120406]/55 text-[#FFF0DC]/75 hover:border-[#FFF0DC]/30 hover:text-[#FFF0DC]'
                     }`}
                   >
                     <Icon
                       className={`h-3.5 w-3.5 ${
-                        isActive ? 'text-[#FF6B5B]' : 'text-[#F4EDED]/50'
+                        isActive ? 'text-[#E06C75]' : 'text-[#FFF0DC]/50'
                       }`}
                     />
                     <span>{agent.name}</span>
@@ -157,11 +157,11 @@ export default function SettingsModal({
           </div>
 
           {/* System Prompt */}
-          <div className="border-t border-[#F4EDED]/[0.1] pt-5">
+          <div className="border-t border-[#FFF0DC]/[0.1] pt-5">
             <div className="mb-2 flex items-center justify-between gap-2">
               <label
                 htmlFor="settings-system-prompt"
-                className="text-xs font-semibold tracking-wide text-[#F4EDED]"
+                className="text-xs font-semibold tracking-wide text-[#FFF0DC]"
               >
                 System Prompt
               </label>
@@ -169,7 +169,7 @@ export default function SettingsModal({
                 type="button"
                 disabled={isDefaultPrompt && settings.agentId === 'general'}
                 onClick={() => onSelectAgent(AGENTS[0])}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-[#F4EDED]/60 transition hover:bg-[#F4EDED]/[0.06] hover:text-[#FF6B5B] disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-[#FFF0DC]/60 transition hover:bg-[#FFF0DC]/[0.06] hover:text-[#F0A6AD] disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <RotateCcw className="h-3 w-3" />
                 <span>Reset</span>
@@ -187,24 +187,24 @@ export default function SettingsModal({
                 })
               }
               placeholder={defaultSystemPrompt}
-              className="w-full resize-y rounded-xl border border-[#F4EDED]/[0.12] bg-[#0D1528]/80 px-3.5 py-2.5 text-xs leading-relaxed text-[#F4EDED] placeholder-[#F4EDED]/35 transition outline-none focus:border-[#FF6B5B]/70 focus:shadow-[0_0_0_2px_rgba(255,107,91,0.18)]"
+              className="w-full resize-y rounded-xl border border-[#FFF0DC]/[0.12] bg-[#120406]/80 px-3.5 py-2.5 text-xs leading-relaxed text-[#FFF0DC] placeholder-[#FFF0DC]/35 transition outline-none focus:border-[#9E141F]/70 focus:shadow-[0_0_0_2px_rgba(158,20,31,0.18)]"
             />
           </div>
 
           {/* Temperature */}
-          <div className="border-t border-[#F4EDED]/[0.1] pt-5">
+          <div className="border-t border-[#FFF0DC]/[0.1] pt-5">
             <div className="mb-3 flex items-center justify-between">
               <label
                 htmlFor="settings-temperature"
-                className="text-xs font-semibold tracking-wide text-[#F4EDED]"
+                className="text-xs font-semibold tracking-wide text-[#FFF0DC]"
               >
                 Temperature
               </label>
               <div className="flex items-center gap-2">
-                <span className="text-[11px] text-[#F4EDED]/60">
+                <span className="text-[11px] text-[#FFF0DC]/60">
                   {getTemperatureLabel(settings.temperature)}
                 </span>
-                <span className="min-w-[2.5rem] rounded-md bg-[#FF6B5B]/15 px-2 py-0.5 text-center font-mono text-xs font-semibold text-[#FF8C7F]">
+                <span className="min-w-[2.5rem] rounded-md bg-[#9E141F]/15 px-2 py-0.5 text-center font-mono text-xs font-semibold text-[#F0A6AD]">
                   {settings.temperature.toFixed(1)}
                 </span>
               </div>
@@ -224,12 +224,12 @@ export default function SettingsModal({
                 })
               }
               style={{
-                background: `linear-gradient(to right, #FF6B5B 0%, #FF6B5B ${temperaturePercent}%, rgba(244,237,237,0.14) ${temperaturePercent}%, rgba(244,237,237,0.14) 100%)`,
+                background: `linear-gradient(to right, #790B13 0%, #9E141F ${temperaturePercent}%, rgba(255,240,220,0.14) ${temperaturePercent}%, rgba(255,240,220,0.14) 100%)`,
               }}
-              className="h-1.5 w-full cursor-pointer appearance-none rounded-full accent-[#FF6B5B] outline-none"
+              className="h-1.5 w-full cursor-pointer appearance-none rounded-full accent-[#9E141F] outline-none"
             />
 
-            <div className="mt-2 flex items-center justify-between text-[10px] text-[#F4EDED]/45">
+            <div className="mt-2 flex items-center justify-between text-[10px] text-[#FFF0DC]/45">
               <span>0.0 · Precise</span>
               <span>0.7 · Balanced</span>
               <span>1.5 · Creative</span>
@@ -237,13 +237,13 @@ export default function SettingsModal({
           </div>
 
           {/* Chat history storage */}
-          <div className="border-t border-[#F4EDED]/[0.1] pt-5">
-            <div className="flex flex-col gap-3 rounded-xl border border-[#F4EDED]/[0.1] bg-[#0D1528]/60 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="border-t border-[#FFF0DC]/[0.1] pt-5">
+            <div className="flex flex-col gap-3 rounded-xl border border-[#FFF0DC]/[0.1] bg-[#120406]/60 p-3.5 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <p className="text-xs font-semibold text-[#F4EDED]">
+                <p className="text-xs font-semibold text-[#FFF0DC]">
                   Chat History
                 </p>
-                <p className="mt-0.5 text-[11px] text-[#F4EDED]/60">
+                <p className="mt-0.5 text-[11px] text-[#FFF0DC]/60">
                   {conversationCount === 0
                     ? isCloudSynced
                       ? 'No saved conversations in Supabase.'
@@ -259,7 +259,7 @@ export default function SettingsModal({
                   type="button"
                   disabled={conversationCount === 0}
                   onClick={() => setConfirmingClear(true)}
-                  className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#FF6B5B]/40 bg-[#FF6B5B]/12 px-3 text-xs font-medium text-[#FF9B90] transition hover:bg-[#FF6B5B]/25 hover:text-[#F4EDED] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+                  className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#9E141F]/40 bg-[#9E141F]/12 px-3 text-xs font-medium text-[#F2B1B7] transition hover:bg-[#9E141F]/25 hover:text-[#FFF0DC] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   <span>Clear all</span>
@@ -269,14 +269,14 @@ export default function SettingsModal({
                   <button
                     type="button"
                     onClick={() => setConfirmingClear(false)}
-                    className="inline-flex h-8 items-center justify-center rounded-lg border border-[#F4EDED]/[0.14] px-2.5 text-xs font-medium text-[#F4EDED]/75 transition hover:bg-[#F4EDED]/[0.06] hover:text-[#F4EDED]"
+                    className="inline-flex h-8 items-center justify-center rounded-lg border border-[#FFF0DC]/[0.14] px-2.5 text-xs font-medium text-[#FFF0DC]/75 transition hover:bg-[#FFF0DC]/[0.06] hover:text-[#FFF0DC]"
                   >
                     Cancel
                   </button>
                   <button
                     type="button"
                     onClick={handleConfirmClear}
-                    className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-[#FF6B5B] px-3 text-xs font-semibold text-[#0D1528] transition hover:brightness-110 active:scale-[0.98]"
+                    className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-[#790B13] px-3 text-xs font-semibold text-[#FFF0DC] transition hover:bg-[#9E141F] active:scale-[0.98]"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     <span>Confirm</span>
@@ -285,7 +285,7 @@ export default function SettingsModal({
               )}
             </div>
             {confirmingClear && (
-              <p className="mt-2 text-[11px] text-[#FF9B90]">
+              <p className="mt-2 text-[11px] text-[#F2B1B7]">
                 {isCloudSynced
                   ? 'This permanently deletes all conversations from your Supabase account.'
                   : 'This permanently deletes all saved conversations from this browser.'}
@@ -294,13 +294,13 @@ export default function SettingsModal({
           </div>
 
           {/* Created By / About ONE7 AI — Signature gradient accent card */}
-          <div className="border-t border-[#F4EDED]/[0.1] pt-5">
-            <p className="mb-2.5 text-[10px] font-semibold tracking-[0.14em] text-[#F4EDED]/50 uppercase">
+          <div className="border-t border-[#FFF0DC]/[0.1] pt-5">
+            <p className="mb-2.5 text-[10px] font-semibold tracking-[0.14em] text-[#FFF0DC]/50 uppercase">
               About ONE7 AI · Created By
             </p>
 
-            <div className="signature-gradient-border rounded-2xl p-[1px] shadow-[0_14px_34px_-18px_rgba(255,107,91,0.45)]">
-              <div className="relative overflow-hidden rounded-[15px] bg-[#0D1528] p-4">
+            <div className="signature-gradient-border rounded-2xl p-[1px] shadow-[0_14px_34px_-18px_rgba(158,20,31,0.45)]">
+              <div className="relative overflow-hidden rounded-[15px] bg-[#120406] p-4">
                 <div
                   aria-hidden="true"
                   className="signature-gradient-bg pointer-events-none absolute inset-x-0 top-0 h-[3px] opacity-90"
@@ -312,14 +312,14 @@ export default function SettingsModal({
                       <img
                         src="/logo.png"
                         alt="ONE7 AI"
-                        className="block h-11 w-11 rounded-[11px] bg-[#0D1528] object-cover"
+                        className="block h-11 w-11 rounded-[11px] bg-[#120406] object-cover"
                       />
                     </div>
                     <div>
-                      <p className="text-sm font-semibold tracking-tight text-[#F4EDED]">
+                      <p className="text-sm font-semibold tracking-tight text-[#FFF0DC]">
                         Sanjay Suriya E
                       </p>
-                      <p className="mt-0.5 text-xs text-[#F4EDED]/65">
+                      <p className="mt-0.5 text-xs text-[#FFF0DC]/65">
                         Creator &amp; Developer · B.E. CSE
                       </p>
                     </div>
@@ -329,10 +329,10 @@ export default function SettingsModal({
                     href="https://github.com/sanjaysuriya23"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#F4EDED]/[0.16] bg-[#14213D]/80 px-3 text-xs font-medium text-[#F4EDED] transition hover:border-[#FF6B5B]/60 hover:bg-[#FF6B5B]/15 active:scale-[0.98]"
+                    className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#FFF0DC]/[0.16] bg-[#1F080B]/80 px-3 text-xs font-medium text-[#FFF0DC] transition hover:border-[#9E141F]/60 hover:bg-[#9E141F]/15 active:scale-[0.98]"
                   >
                     <span>GitHub</span>
-                    <ExternalLink className="h-3 w-3 text-[#FF6B5B]" />
+                    <ExternalLink className="h-3 w-3 text-[#E06C75]" />
                   </a>
                 </div>
               </div>
@@ -341,14 +341,14 @@ export default function SettingsModal({
         </div>
 
         {/* Footer */}
-        <div className="flex shrink-0 items-center justify-between border-t border-[#F4EDED]/[0.1] px-5 py-3.5">
-          <span className="text-[11px] text-[#F4EDED]/50">
+        <div className="flex shrink-0 items-center justify-between border-t border-[#FFF0DC]/[0.1] px-5 py-3.5">
+          <span className="text-[11px] text-[#FFF0DC]/50">
             Saved automatically
           </span>
           <button
             type="button"
             onClick={handleClose}
-            className="inline-flex h-8 items-center justify-center rounded-xl bg-[#FF6B5B] px-4 text-xs font-semibold text-[#0D1528] transition hover:brightness-110 active:scale-[0.98]"
+            className="inline-flex h-8 items-center justify-center rounded-xl bg-[#790B13] px-4 text-xs font-semibold text-[#FFF0DC] transition hover:bg-[#9E141F] active:scale-[0.98]"
           >
             Done
           </button>

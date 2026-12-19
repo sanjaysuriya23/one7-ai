@@ -74,7 +74,7 @@ const codeBlockTheme = {
   ...vscDarkPlus,
   'pre[class*="language-"]': {
     ...(vscDarkPlus['pre[class*="language-"]'] || {}),
-    background: '#0A1120',
+    background: '#160508',
     margin: 0,
   },
   'code[class*="language-"]': {
@@ -97,11 +97,11 @@ function CodeBlock({ language, code }) {
   }
 
   return (
-    <div className="my-3.5 w-full max-w-full overflow-hidden rounded-xl border border-[#F4EDED]/[0.12] bg-[#0A1120]">
-      <div className="flex items-center justify-between border-b border-[#F4EDED]/[0.1] bg-[#14213D]/60 px-3.5 py-2">
+    <div className="my-3.5 w-full max-w-full overflow-hidden rounded-xl border border-[#FFF0DC]/[0.12] bg-[#160508]">
+      <div className="flex items-center justify-between border-b border-[#FFF0DC]/[0.1] bg-[#1F080B]/60 px-3.5 py-2">
         <div className="flex items-center gap-2">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#FF6B5B]" />
-          <span className="font-mono text-[11px] font-medium tracking-wide text-[#F4EDED]/75 lowercase">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#9E141F]" />
+          <span className="font-mono text-[11px] font-medium tracking-wide text-[#FFF0DC]/75 lowercase">
             {language || 'text'}
           </span>
         </div>
@@ -110,7 +110,7 @@ function CodeBlock({ language, code }) {
           type="button"
           onClick={handleCopy}
           aria-label="Copy code"
-          className="inline-flex items-center gap-1.5 rounded-md border border-[#F4EDED]/[0.12] bg-[#F4EDED]/[0.04] px-2 py-1 text-[11px] font-medium text-[#F4EDED]/75 transition hover:border-[#FF6B5B]/45 hover:bg-[#FF6B5B]/15 hover:text-[#F4EDED] active:scale-[0.97]"
+          className="inline-flex items-center gap-1.5 rounded-md border border-[#FFF0DC]/[0.12] bg-[#FFF0DC]/[0.04] px-2 py-1 text-[11px] font-medium text-[#FFF0DC]/75 transition hover:border-[#9E141F]/45 hover:bg-[#9E141F]/15 hover:text-[#FFF0DC] active:scale-[0.97]"
         >
           {copied ? (
             <>
@@ -134,7 +134,7 @@ function CodeBlock({ language, code }) {
           customStyle={{
             margin: 0,
             padding: '0.95rem 1rem',
-            background: '#0A1120',
+            background: '#160508',
             fontSize: '0.8125rem',
             lineHeight: '1.65',
           }}
@@ -173,7 +173,7 @@ const markdownComponents = {
     return (
       <code
         {...props}
-        className="rounded-md border border-[#F4EDED]/[0.12] bg-[#14213D]/80 px-1.5 py-0.5 font-mono text-[0.83em] text-[#FF8C7F]"
+        className="rounded-md border border-[#FFF0DC]/[0.12] bg-[#1F080B]/80 px-1.5 py-0.5 font-mono text-[0.83em] text-[#F0A6AD]"
       >
         {children}
       </code>
@@ -181,49 +181,49 @@ const markdownComponents = {
   },
   h1({ children }) {
     return (
-      <h1 className="mt-5 mb-2 text-lg font-semibold tracking-tight text-[#F4EDED] first:mt-0">
+      <h1 className="mt-5 mb-2 text-lg font-semibold tracking-tight text-[#FFF0DC] first:mt-0">
         {children}
       </h1>
     )
   },
   h2({ children }) {
     return (
-      <h2 className="mt-5 mb-2 border-b border-[#F4EDED]/[0.12] pb-1.5 text-base font-semibold tracking-tight text-[#F4EDED] first:mt-0">
+      <h2 className="mt-5 mb-2 border-b border-[#FFF0DC]/[0.12] pb-1.5 text-base font-semibold tracking-tight text-[#FFF0DC] first:mt-0">
         {children}
       </h2>
     )
   },
   h3({ children }) {
     return (
-      <h3 className="mt-4 mb-1.5 text-sm font-semibold tracking-tight text-[#F4EDED] first:mt-0">
+      <h3 className="mt-4 mb-1.5 text-sm font-semibold tracking-tight text-[#FFF0DC] first:mt-0">
         {children}
       </h3>
     )
   },
   h4({ children }) {
     return (
-      <h4 className="mt-3 mb-1 text-sm font-medium text-[#F4EDED]/90 first:mt-0">
+      <h4 className="mt-3 mb-1 text-sm font-medium text-[#FFF0DC]/90 first:mt-0">
         {children}
       </h4>
     )
   },
   p({ children }) {
     return (
-      <p className="my-2.5 leading-[1.7] text-[#F4EDED]/90 first:mt-0 last:mb-0">
+      <p className="my-2.5 leading-[1.7] text-[#FFF0DC]/90 first:mt-0 last:mb-0">
         {children}
       </p>
     )
   },
   ul({ children }) {
     return (
-      <ul className="my-2.5 list-disc space-y-1.5 pl-5 text-[#F4EDED]/90 marker:text-[#FF6B5B] first:mt-0 last:mb-0">
+      <ul className="my-2.5 list-disc space-y-1.5 pl-5 text-[#FFF0DC]/90 marker:text-[#E06C75] first:mt-0 last:mb-0">
         {children}
       </ul>
     )
   },
   ol({ children }) {
     return (
-      <ol className="my-2.5 list-decimal space-y-1.5 pl-5 text-[#F4EDED]/90 marker:text-[#FF6B5B] first:mt-0 last:mb-0">
+      <ol className="my-2.5 list-decimal space-y-1.5 pl-5 text-[#FFF0DC]/90 marker:text-[#E06C75] first:mt-0 last:mb-0">
         {children}
       </ol>
     )
@@ -233,7 +233,7 @@ const markdownComponents = {
   },
   blockquote({ children }) {
     return (
-      <blockquote className="my-3.5 rounded-r-lg border-l-2 border-[#FF6B5B] bg-[#14213D]/55 py-2 pr-3.5 pl-4 text-[#F4EDED]/80 italic first:mt-0 last:mb-0">
+      <blockquote className="my-3.5 rounded-r-lg border-l-2 border-[#9E141F] bg-[#1F080B]/55 py-2 pr-3.5 pl-4 text-[#FFF0DC]/80 italic first:mt-0 last:mb-0">
         {children}
       </blockquote>
     )
@@ -244,24 +244,24 @@ const markdownComponents = {
         href={href}
         target="_blank"
         rel="noopener noreferrer"
-        className="text-[#FF8274] underline decoration-[#FF6B5B]/45 underline-offset-2 transition hover:text-[#F4EDED] hover:decoration-[#F4EDED]"
+        className="text-[#F0A6AD] underline decoration-[#9E141F]/45 underline-offset-2 transition hover:text-[#FFF0DC] hover:decoration-[#FFF0DC]"
       >
         {children}
       </a>
     )
   },
   strong({ children }) {
-    return <strong className="font-semibold text-[#F4EDED]">{children}</strong>
+    return <strong className="font-semibold text-[#FFF0DC]">{children}</strong>
   },
   em({ children }) {
-    return <em className="italic text-[#F4EDED]/85">{children}</em>
+    return <em className="italic text-[#FFF0DC]/85">{children}</em>
   },
   hr() {
-    return <hr className="my-5 border-[#F4EDED]/[0.12]" />
+    return <hr className="my-5 border-[#FFF0DC]/[0.12]" />
   },
   table({ children }) {
     return (
-      <div className="my-3.5 w-full max-w-full overflow-x-auto rounded-xl border border-[#F4EDED]/[0.12] bg-[#0A1120]/90 first:mt-0 last:mb-0">
+      <div className="my-3.5 w-full max-w-full overflow-x-auto rounded-xl border border-[#FFF0DC]/[0.12] bg-[#160508]/90 first:mt-0 last:mb-0">
         <table className="w-full border-collapse text-left text-xs sm:text-[13px]">
           {children}
         </table>
@@ -270,26 +270,26 @@ const markdownComponents = {
   },
   thead({ children }) {
     return (
-      <thead className="border-b border-[#F4EDED]/[0.12] bg-[#14213D]/80 text-[#F4EDED]">
+      <thead className="border-b border-[#FFF0DC]/[0.12] bg-[#1F080B]/80 text-[#FFF0DC]">
         {children}
       </thead>
     )
   },
   tbody({ children }) {
-    return <tbody className="divide-y divide-[#F4EDED]/[0.08]">{children}</tbody>
+    return <tbody className="divide-y divide-[#FFF0DC]/[0.08]">{children}</tbody>
   },
   tr({ children }) {
-    return <tr className="transition-colors hover:bg-[#F4EDED]/[0.03]">{children}</tr>
+    return <tr className="transition-colors hover:bg-[#FFF0DC]/[0.03]">{children}</tr>
   },
   th({ children }) {
     return (
-      <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap text-[#F4EDED]">
+      <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap text-[#FFF0DC]">
         {children}
       </th>
     )
   },
   td({ children }) {
-    return <td className="px-3.5 py-2.5 align-top text-[#F4EDED]/80">{children}</td>
+    return <td className="px-3.5 py-2.5 align-top text-[#FFF0DC]/80">{children}</td>
   },
   input({ type, checked, ...props }) {
     if (type === 'checkbox') {
@@ -298,7 +298,7 @@ const markdownComponents = {
           type="checkbox"
           checked={Boolean(checked)}
           readOnly
-          className="mr-2 translate-y-px accent-[#FF6B5B]"
+          className="mr-2 translate-y-px accent-[#9E141F]"
         />
       )
     }
@@ -321,7 +321,7 @@ export default function MarkdownMessage({ content, streaming }) {
   const sanitizedContent = stripToolCalls(content, streaming)
 
   return (
-    <div className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-[15px] leading-[1.7] text-[#F4EDED]/90">
+    <div className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-[15px] leading-[1.7] text-[#FFF0DC]/90">
       {sanitizedContent ? (
         <ReactMarkdown
           remarkPlugins={remarkPlugins}
@@ -334,7 +334,7 @@ export default function MarkdownMessage({ content, streaming }) {
       {streaming && (
         <span
           aria-label="Streaming"
-          className={`inline-block h-4 w-1.5 rounded-full bg-[#FF6B5B] align-middle animate-cursor-blink ${
+          className={`inline-block h-4 w-1.5 rounded-full bg-[#9E141F] align-middle animate-cursor-blink ${
             sanitizedContent ? 'mt-1.5' : 'my-0.5'
           }`}
         />
