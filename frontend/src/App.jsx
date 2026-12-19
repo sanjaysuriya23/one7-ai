@@ -1,0 +1,655 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  AlertCircle,
+  ArrowUp,
+  Check,
+  ChevronDown,
+  Code2,
+  Copy,
+  Flame,
+  Plus,
+  Sparkles,
+  Square,
+  Zap,
+} from 'lucide-react'
+import MarkdownMessage from './components/MarkdownMessage'
+
+const API_BASE = 'http://localhost:5000'
+const HEALTH_POLL_INTERVAL_MS = 10000
+
+const MODELS = [
+  { id: 'openrouter/free', label: 'OpenRouter Free' },
+  { id: 'openai/gpt-4o-mini', label: 'GPT-4o Mini' },
+  { id: 'anthropic/claude-3.5-sonnet', label: 'Claude 3.5 Sonnet' },
+  { id: 'google/gemini-2.0-flash-001', label: 'Gemini 2.0 Flash' },
+  { id: 'deepseek/deepseek-chat-v3-0324:free', label: 'DeepSeek V3 (Free)' },
+  { id: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Llama 3.3 70B (Free)' },
+]
+
+const STARTER_PROMPTS = [
+  {
+    icon: Sparkles,
+    title: 'Explain a concept simply',
+    prompt: 'Explain how quantum entanglement works using a clear everyday analogy.',
+  },
+  {
+    icon: Code2,
+    title: 'Architect a feature',
+    prompt: 'Design a clean folder structure and data flow for a real-time React + Express app.',
+  },
+  {
+    icon: Zap,
+    title: 'Sharpen my writing',
+    prompt: 'Rewrite a product launch announcement to sound bold, concise, and cinematic.',
+  },
+]
+
+function createMessage(role, content, extra = {}) {
+  const id =
+    typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+  return { id, role, content, ...extra }
+}
+
+function getStatusMeta(health) {
+  if (health.status === 'checking') {
+    return {
+      dotClass: 'bg-zinc-500',
+      pingClass: '',
+      label: 'Connecting…',
+      title: 'Checking backend connection',
+    }
+  }
+  if (health.status === 'offline') {
+    return {
+      dotClass: 'bg-red-500',
+      pingClass: 'bg-red-500',
+      label: 'Offline',
+      title: 'Backend unreachable at http://localhost:5000',
+    }
+  }
+  if (!health.keyConfigured) {
+    return {
+      dotClass: 'bg-amber-400',
+      pingClass: 'bg-amber-400',
+      label: 'No API Key',
+      title: 'Backend online, but OPENROUTER_API_KEY is not set in backend/.env',
+    }
+  }
+  return {
+    dotClass: 'bg-emerald-400',
+    pingClass: 'bg-emerald-400',
+    label: 'Online',
+    title: 'Connected to ONE7 AI backend',
+  }
+}
+
+export default function App() {
+  const [messages, setMessages] = useState([])
+  const [input, setInput] = useState('')
+  const [model, setModel] = useState('openrouter/free')
+  const [isStreaming, setIsStreaming] = useState(false)
+  const [copiedId, setCopiedId] = useState(null)
+  const [health, setHealth] = useState({ status: 'checking', keyConfigured: false })
+
+  const abortControllerRef = useRef(null)
+  const textareaRef = useRef(null)
+  const messagesEndRef = useRef(null)
+  const scrollContainerRef = useRef(null)
+  const shouldAutoScrollRef = useRef(true)
+
+  // Poll backend health
+  useEffect(() => {
+    let active = true
+
+    const checkHealth = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/health`, {
+          cache: 'no-store',
+        })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const data = await res.json()
+        if (!active) return
+        setHealth({
+          status: data?.status === 'ok' ? 'online' : 'offline',
+          keyConfigured: Boolean(data?.keyConfigured),
+        })
+      } catch {
+        if (!active) return
+        setHealth({ status: 'offline', keyConfigured: false })
+      }
+    }
+
+    checkHealth()
+    const intervalId = setInterval(checkHealth, HEALTH_POLL_INTERVAL_MS)
+    return () => {
+      active = false
+      clearInterval(intervalId)
+    }
+  }, [])
+
+  // Cleanup any in-flight stream on unmount
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort()
+    }
+  }, [])
+
+  // Auto-resize composer textarea
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 180)}px`
+  }, [input])
+
+  // Auto-scroll to bottom when messages update
+  useEffect(() => {
+    if (shouldAutoScrollRef.current) {
+      messagesEndRef.current?.scrollIntoView({ behavior: isStreaming ? 'auto' : 'smooth' })
+    }
+  }, [messages, isStreaming])
+
+  const handleScroll = useCallback(() => {
+    const container = scrollContainerRef.current
+    if (!container) return
+    const distanceFromBottom =
+      container.scrollHeight - container.scrollTop - container.clientHeight
+    shouldAutoScrollRef.current = distanceFromBottom < 120
+  }, [])
+
+  const handleStop = useCallback(() => {
+    abortControllerRef.current?.abort()
+  }, [])
+
+  const handleNewChat = useCallback(() => {
+    abortControllerRef.current?.abort()
+    abortControllerRef.current = null
+    setIsStreaming(false)
+    setMessages([])
+    setInput('')
+    shouldAutoScrollRef.current = true
+    textareaRef.current?.focus()
+  }, [])
+
+  const handleCopy = useCallback(async (id, text) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedId(id)
+      setTimeout(() => {
+        setCopiedId((prev) => (prev === id ? null : prev))
+      }, 1800)
+    } catch {
+      // Clipboard API may be unavailable in restricted contexts
+    }
+  }, [])
+
+  const updateAssistantMessage = useCallback((assistantId, updater) => {
+    setMessages((prev) =>
+      prev.map((msg) => (msg.id === assistantId ? updater(msg) : msg)),
+    )
+  }, [])
+
+  const sendMessage = useCallback(
+    async (rawText) => {
+      const content = rawText.trim()
+      if (!content || isStreaming) return
+
+      const userMessage = createMessage('user', content)
+      const assistantMessage = createMessage('assistant', '', { streaming: true })
+
+      const historyPayload = [
+        ...messages
+          .filter((msg) => !msg.isError && msg.content)
+          .map(({ role, content: msgContent }) => ({ role, content: msgContent })),
+        { role: 'user', content },
+      ]
+
+      shouldAutoScrollRef.current = true
+      setMessages((prev) => [...prev, userMessage, assistantMessage])
+      setInput('')
+      setIsStreaming(true)
+
+      const controller = new AbortController()
+      abortControllerRef.current = controller
+
+      try {
+        const response = await fetch(`${API_BASE}/api/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            messages: historyPayload,
+            model,
+          }),
+          signal: controller.signal,
+        })
+
+        if (!response.ok) {
+          let errorText = `Request failed (HTTP ${response.status})`
+          try {
+            const errData = await response.json()
+            if (errData?.error) errorText = errData.error
+          } catch {
+            if (response.statusText) errorText = `${errorText}: ${response.statusText}`
+          }
+
+          updateAssistantMessage(assistantMessage.id, (msg) => ({
+            ...msg,
+            streaming: false,
+            isError: true,
+            content: errorText,
+          }))
+          return
+        }
+
+        if (!response.body) {
+          updateAssistantMessage(assistantMessage.id, (msg) => ({
+            ...msg,
+            streaming: false,
+            isError: true,
+            content: 'Streaming response body was empty.',
+          }))
+          return
+        }
+
+        const reader = response.body.getReader()
+        const decoder = new TextDecoder()
+        let buffer = ''
+        let accumulated = ''
+        let streamError = null
+        let doneReceived = false
+
+        const processEventBlock = (block) => {
+          const lines = block.split('\n')
+          for (const rawLine of lines) {
+            const line = rawLine.trim()
+            if (!line.startsWith('data:')) continue
+
+            const data = line.slice(5).trim()
+            if (!data) continue
+
+            if (data === '[DONE]') {
+              doneReceived = true
+              return
+            }
+
+            let parsed
+            try {
+              parsed = JSON.parse(data)
+            } catch {
+              continue
+            }
+
+            if (parsed?.error) {
+              streamError = parsed.error
+              return
+            }
+
+            if (typeof parsed?.content === 'string' && parsed.content.length > 0) {
+              accumulated += parsed.content
+              updateAssistantMessage(assistantMessage.id, (msg) => ({
+                ...msg,
+                content: accumulated,
+              }))
+            }
+          }
+        }
+
+        while (!doneReceived && !streamError) {
+          const { value, done } = await reader.read()
+          if (done) break
+
+          buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n')
+          const parts = buffer.split('\n\n')
+          buffer = parts.pop() ?? ''
+
+          for (const part of parts) {
+            processEventBlock(part)
+            if (doneReceived || streamError) break
+          }
+        }
+
+        if (!doneReceived && !streamError && buffer.trim()) {
+          processEventBlock(buffer)
+        }
+
+        if (streamError) {
+          updateAssistantMessage(assistantMessage.id, (msg) => ({
+            ...msg,
+            streaming: false,
+            isError: !accumulated,
+            error: accumulated ? streamError : undefined,
+            content: accumulated || streamError,
+          }))
+        } else {
+          updateAssistantMessage(assistantMessage.id, (msg) => ({
+            ...msg,
+            streaming: false,
+            content: accumulated || 'No response received from the model.',
+          }))
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') {
+          setMessages((prev) =>
+            prev
+              .map((msg) =>
+                msg.id === assistantMessage.id
+                  ? { ...msg, streaming: false }
+                  : msg,
+              )
+              .filter(
+                (msg) =>
+                  !(
+                    msg.id === assistantMessage.id &&
+                    !msg.content &&
+                    !msg.isError
+                  ),
+              ),
+          )
+          return
+        }
+
+        const errorMessage =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Unable to reach the ONE7 AI backend.'
+
+        updateAssistantMessage(assistantMessage.id, (msg) => ({
+          ...msg,
+          streaming: false,
+          isError: !msg.content,
+          error: msg.content ? errorMessage : undefined,
+          content: msg.content || errorMessage,
+        }))
+      } finally {
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null
+        }
+        setIsStreaming(false)
+      }
+    },
+    [isStreaming, messages, model, updateAssistantMessage],
+  )
+
+  const handleSubmit = (e) => {
+    e.preventDefault()
+    sendMessage(input)
+  }
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault()
+      sendMessage(input)
+    }
+  }
+
+  const statusMeta = getStatusMeta(health)
+  const canSend = input.trim().length > 0 && !isStreaming
+
+  return (
+    <div className="relative flex h-[100svh] flex-col overflow-hidden bg-[#050505] text-zinc-100">
+      {/* Subtle cinematic ambient crimson glow */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 overflow-hidden"
+      >
+        <div className="absolute -top-40 left-1/2 h-[420px] w-[820px] -translate-x-1/2 rounded-full bg-red-600/[0.08] blur-[120px]" />
+        <div className="absolute right-[-120px] bottom-[-140px] h-[360px] w-[360px] rounded-full bg-red-700/[0.05] blur-[110px]" />
+      </div>
+
+      {/* Slim top header */}
+      <header className="relative z-20 flex h-14 shrink-0 items-center justify-between border-b border-white/[0.08] bg-[#0a0a0a]/80 px-4 backdrop-blur-xl sm:px-6">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-red-500/30 bg-gradient-to-br from-red-600/25 to-red-950/60 shadow-[0_0_20px_-4px_rgba(220,38,38,0.5)]">
+              <Flame className="h-4 w-4 text-red-500" />
+            </div>
+            <span className="text-sm font-semibold tracking-[0.14em] text-white">
+              ONE7 <span className="text-red-500">AI</span>
+            </span>
+          </div>
+
+          <span className="hidden h-4 w-px bg-white/[0.1] sm:inline-block" />
+
+          {/* Live backend connection indicator */}
+          <div
+            title={statusMeta.title}
+            className="flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[11px] font-medium text-zinc-300"
+          >
+            <span className="relative flex h-2 w-2">
+              {statusMeta.pingClass && (
+                <span
+                  className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-55 ${statusMeta.pingClass}`}
+                />
+              )}
+              <span
+                className={`relative inline-flex h-2 w-2 rounded-full ${statusMeta.dotClass}`}
+              />
+            </span>
+            <span className="hidden xs:inline sm:inline">{statusMeta.label}</span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 sm:gap-2.5">
+          {/* Model selector */}
+          <div className="relative">
+            <select
+              aria-label="Select model"
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              disabled={isStreaming}
+              className="h-8 max-w-[148px] cursor-pointer appearance-none rounded-lg border border-white/[0.1] bg-[#111111] pr-7 pl-2.5 text-xs font-medium text-zinc-200 transition outline-none hover:border-red-500/40 focus:border-red-500/60 disabled:cursor-not-allowed disabled:opacity-50 sm:max-w-[200px]"
+            >
+              {MODELS.map((m) => (
+                <option key={m.id} value={m.id} className="bg-[#0e0e0e] text-zinc-100">
+                  {m.label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="pointer-events-none absolute top-1/2 right-2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
+          </div>
+
+          {/* New Chat button */}
+          <button
+            type="button"
+            onClick={handleNewChat}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 text-xs font-medium text-zinc-200 transition hover:border-red-500/40 hover:bg-red-600/10 hover:text-white active:scale-[0.98] sm:px-3"
+          >
+            <Plus className="h-3.5 w-3.5 text-red-400" />
+            <span className="hidden sm:inline">New Chat</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Scrollable chat area */}
+      <main
+        ref={scrollContainerRef}
+        onScroll={handleScroll}
+        className="relative z-10 flex-1 overflow-y-auto px-4 sm:px-6"
+      >
+        <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col py-6 sm:py-10">
+          {messages.length === 0 ? (
+            /* Welcoming empty state */
+            <div className="my-auto flex flex-col items-center text-center animate-fade-up">
+              <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-red-500/30 bg-gradient-to-br from-red-600/20 via-[#140708] to-[#0a0a0a] shadow-[0_0_45px_-8px_rgba(220,38,38,0.55)]">
+                <Flame className="h-7 w-7 text-red-500" />
+              </div>
+
+              <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+                Welcome to <span className="text-red-500">ONE7 AI</span>
+              </h1>
+              <p className="mt-2 max-w-md text-sm leading-relaxed text-zinc-400">
+                Fast, cinematic streaming chat powered by OpenRouter. Ask anything or
+                pick a prompt below to ignite a conversation.
+              </p>
+
+              <div className="mt-8 grid w-full gap-3 sm:grid-cols-3">
+                {STARTER_PROMPTS.map((item) => {
+                  const Icon = item.icon
+                  return (
+                    <button
+                      key={item.title}
+                      type="button"
+                      onClick={() => sendMessage(item.prompt)}
+                      className="group flex flex-col items-start rounded-xl border border-white/[0.08] bg-[#0a0a0a]/80 p-4 text-left backdrop-blur-sm transition duration-200 hover:-translate-y-0.5 hover:border-red-500/40 hover:bg-red-950/20 hover:shadow-[0_12px_30px_-14px_rgba(220,38,38,0.45)] active:translate-y-0"
+                    >
+                      <div className="mb-3 flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.04] transition group-hover:border-red-500/30 group-hover:bg-red-600/15">
+                        <Icon className="h-4 w-4 text-red-400" />
+                      </div>
+                      <span className="text-xs font-semibold text-zinc-100">
+                        {item.title}
+                      </span>
+                      <span className="mt-1 line-clamp-2 text-xs leading-relaxed text-zinc-400 group-hover:text-zinc-300">
+                        {item.prompt}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ) : (
+            /* Message list */
+            <div className="flex flex-col gap-5">
+              {messages.map((msg) => {
+                const isUser = msg.role === 'user'
+
+                if (isUser) {
+                  return (
+                    <div
+                      key={msg.id}
+                      className="flex justify-end animate-fade-up"
+                    >
+                      <div className="max-w-[85%] rounded-2xl rounded-br-md border border-red-500/25 bg-gradient-to-br from-[#1d0b0d] to-[#120708] px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap break-words text-zinc-100 shadow-[0_8px_28px_-14px_rgba(220,38,38,0.4)] sm:max-w-[75%]">
+                        {msg.content}
+                      </div>
+                    </div>
+                  )
+                }
+
+                if (msg.isError) {
+                  return (
+                    <div
+                      key={msg.id}
+                      className="flex items-start gap-3 animate-fade-up"
+                    >
+                      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-red-500/35 bg-red-600/15">
+                        <AlertCircle className="h-4 w-4 text-red-400" />
+                      </div>
+                      <div className="max-w-[88%] rounded-2xl rounded-tl-md border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm leading-relaxed text-red-200 sm:max-w-[80%]">
+                        <div className="mb-1 text-[11px] font-semibold tracking-wider text-red-400 uppercase">
+                          Error
+                        </div>
+                        <p className="whitespace-pre-wrap break-words">{msg.content}</p>
+                      </div>
+                    </div>
+                  )
+                }
+
+                return (
+                  <div
+                    key={msg.id}
+                    className="group flex items-start gap-3 animate-fade-up"
+                  >
+                    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-red-500/25 bg-[#120a0b]">
+                      <Flame className="h-4 w-4 text-red-500" />
+                    </div>
+                    <div className="min-w-0 max-w-[88%] flex-1 sm:max-w-[82%]">
+                      <div className="inline-block max-w-full rounded-2xl rounded-tl-md border border-white/[0.08] bg-[#0d0d0d]/90 px-4 py-3 text-sm leading-relaxed text-zinc-100 shadow-[0_8px_30px_-18px_rgba(0,0,0,0.85)] backdrop-blur-sm">
+                        <MarkdownMessage
+                          content={msg.content}
+                          streaming={Boolean(msg.streaming)}
+                        />
+                      </div>
+
+                      {/* Mid-stream error notice if content was already partially streamed */}
+                      {msg.error && (
+                        <div className="mt-2 flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-950/30 px-3 py-2 text-xs text-red-200">
+                          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-400" />
+                          <span className="whitespace-pre-wrap break-words">
+                            {msg.error}
+                          </span>
+                        </div>
+                      )}
+
+                      {/* Copy action */}
+                      {!msg.streaming && msg.content && (
+                        <div className="mt-1.5 flex items-center gap-2 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                          <button
+                            type="button"
+                            onClick={() => handleCopy(msg.id, msg.content)}
+                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-zinc-400 transition hover:bg-white/[0.06] hover:text-zinc-100"
+                          >
+                            {copiedId === msg.id ? (
+                              <>
+                                <Check className="h-3 w-3 text-emerald-400" />
+                                <span className="text-emerald-400">Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3" />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+              <div ref={messagesEndRef} />
+            </div>
+          )}
+        </div>
+      </main>
+
+      {/* Sticky bottom composer */}
+      <footer className="relative z-20 shrink-0 border-t border-white/[0.07] bg-gradient-to-t from-[#050505] via-[#050505]/95 to-[#050505]/80 px-4 pt-3 pb-4 backdrop-blur-xl sm:px-6 sm:pb-5">
+        <form onSubmit={handleSubmit} className="mx-auto w-full max-w-3xl">
+          <div className="relative flex items-end gap-2 rounded-2xl border border-white/[0.1] bg-[#0b0b0b]/95 p-2 shadow-[0_12px_40px_-16px_rgba(0,0,0,0.9)] transition focus-within:border-red-500/50 focus-within:shadow-[0_0_0_1px_rgba(220,38,38,0.22),0_12px_40px_-16px_rgba(220,38,38,0.28)]">
+            <textarea
+              ref={textareaRef}
+              rows={1}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder="Message ONE7 AI..."
+              className="max-h-[180px] min-h-[38px] flex-1 resize-none bg-transparent px-2.5 py-2 text-sm leading-relaxed text-zinc-100 placeholder-zinc-500 outline-none"
+            />
+
+            {isStreaming ? (
+              <button
+                type="button"
+                onClick={handleStop}
+                title="Stop generating"
+                aria-label="Stop generating"
+                className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-red-500/40 bg-red-600/20 px-3 text-xs font-medium text-red-200 transition hover:bg-red-600/35 hover:text-white active:scale-[0.97]"
+              >
+                <Square className="h-3.5 w-3.5 fill-current" />
+                <span className="hidden sm:inline">Stop</span>
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!canSend}
+                title="Send message"
+                aria-label="Send message"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-600 text-white shadow-[0_0_20px_-4px_rgba(220,38,38,0.75)] transition hover:bg-red-500 active:scale-[0.95] disabled:cursor-not-allowed disabled:bg-white/[0.06] disabled:text-zinc-500 disabled:shadow-none"
+              >
+                <ArrowUp className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+
+          <div className="mt-2 flex items-center justify-between px-1 text-[11px] text-zinc-500">
+            <span className="truncate font-mono text-[10px] text-zinc-500/90">
+              {model}
+            </span>
+            <span>Enter to send · Shift+Enter for new line</span>
+          </div>
+        </form>
+      </footer>
+    </div>
+  )
+}
