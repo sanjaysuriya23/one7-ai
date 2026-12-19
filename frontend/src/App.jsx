@@ -18,7 +18,7 @@ import ChatSidebar from './components/ChatSidebar'
 import MarkdownMessage from './components/MarkdownMessage'
 import SettingsModal from './components/SettingsModal'
 
-const API_BASE = 'http://localhost:5000'
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/+$/, '')
 const HEALTH_POLL_INTERVAL_MS = 10000
 const STORAGE_KEY = 'one7_ai_conversations_v1'
 const ACTIVE_CHAT_KEY = 'one7_ai_active_chat_v1'
@@ -161,7 +161,7 @@ function getStatusMeta(health) {
       dotClass: 'bg-red-500',
       pingClass: 'bg-red-500',
       label: 'Offline',
-      title: 'Backend unreachable at http://localhost:5000',
+      title: `Backend unreachable at ${API_BASE}`,
     }
   }
   if (!health.keyConfigured) {
