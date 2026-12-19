@@ -104,7 +104,7 @@ app.post("/api/chat", async (req, res) => {
     typeof systemPrompt === "string" && systemPrompt.trim()
       ? systemPrompt.trim()
       : SYSTEM_PROMPT;
-  const fullSystemPrompt = `Current date and time: ${formatIstDateTime()}\n\n${customPrompt}`;
+  const fullSystemPrompt = `Current date and time: ${formatIstDateTime()}\n\nDo not output <tool_call> tags or invoke any tools/functions; respond directly in plain text/markdown only.\n\n${customPrompt}`;
 
   const numericTemperature =
     typeof temperature === "number"

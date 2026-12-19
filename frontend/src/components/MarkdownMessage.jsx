@@ -308,15 +308,26 @@ const markdownComponents = {
 
 const remarkPlugins = [remarkGfm]
 
+function stripToolCalls(text, streaming) {
+  if (!text) return ''
+  let cleaned = text.replace(/<tool_call\b[^>]*>[\s\S]*?<\/tool_call>/gi, '')
+  if (streaming) {
+    cleaned = cleaned.replace(/<tool_call\b[\s\S]*$/i, '')
+  }
+  return cleaned.trimStart()
+}
+
 export default function MarkdownMessage({ content, streaming }) {
+  const sanitizedContent = stripToolCalls(content, streaming)
+
   return (
     <div className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-sm leading-relaxed text-zinc-200">
-      {content ? (
+      {sanitizedContent ? (
         <ReactMarkdown
           remarkPlugins={remarkPlugins}
           components={markdownComponents}
         >
-          {content}
+          {sanitizedContent}
         </ReactMarkdown>
       ) : null}
 
@@ -324,7 +335,7 @@ export default function MarkdownMessage({ content, streaming }) {
         <span
           aria-label="Streaming"
           className={`inline-block h-4 w-1.5 rounded-xs bg-red-500 align-middle animate-cursor-blink ${
-            content ? 'mt-1.5' : 'my-0.5'
+            sanitizedContent ? 'mt-1.5' : 'my-0.5'
           }`}
         />
       )}
