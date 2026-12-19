@@ -9,18 +9,24 @@ import {
   Flame,
   PanelLeft,
   Plus,
+  Settings,
   Sparkles,
   Square,
   Zap,
 } from 'lucide-react'
 import ChatSidebar from './components/ChatSidebar'
 import MarkdownMessage from './components/MarkdownMessage'
+import SettingsModal from './components/SettingsModal'
 
 const API_BASE = 'http://localhost:5000'
 const HEALTH_POLL_INTERVAL_MS = 10000
 const STORAGE_KEY = 'one7_ai_conversations_v1'
 const ACTIVE_CHAT_KEY = 'one7_ai_active_chat_v1'
+const SETTINGS_STORAGE_KEY = 'one7_ai_settings_v1'
 const DEFAULT_MODEL = 'openrouter/free'
+const DEFAULT_SYSTEM_PROMPT =
+  'You are ONE7 AI, a concise, capable, and helpful AI assistant. Respond clearly using clean Markdown when appropriate.'
+const DEFAULT_TEMPERATURE = 0.7
 const EMPTY_MESSAGES = []
 
 const MODELS = [
@@ -114,6 +120,33 @@ function loadInitialActiveChatId(conversations) {
   return conversations[0]?.id ?? null
 }
 
+function loadSettings() {
+  try {
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY)
+    if (!raw) {
+      return {
+        systemPrompt: DEFAULT_SYSTEM_PROMPT,
+        temperature: DEFAULT_TEMPERATURE,
+      }
+    }
+    const parsed = JSON.parse(raw)
+    const systemPrompt =
+      typeof parsed?.systemPrompt === 'string'
+        ? parsed.systemPrompt
+        : DEFAULT_SYSTEM_PROMPT
+    const temp = Number(parsed?.temperature)
+    const temperature = Number.isFinite(temp)
+      ? Math.min(1.5, Math.max(0, temp))
+      : DEFAULT_TEMPERATURE
+    return { systemPrompt, temperature }
+  } catch {
+    return {
+      systemPrompt: DEFAULT_SYSTEM_PROMPT,
+      temperature: DEFAULT_TEMPERATURE,
+    }
+  }
+}
+
 function getStatusMeta(health) {
   if (health.status === 'checking') {
     return {
@@ -161,6 +194,8 @@ export default function App() {
 
   const [conversations, setConversations] = useState(initialData.conversations)
   const [activeChatId, setActiveChatId] = useState(initialData.activeChatId)
+  const [settings, setSettings] = useState(() => loadSettings())
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [input, setInput] = useState('')
   const [model, setModel] = useState(initialData.model)
   const [isStreaming, setIsStreaming] = useState(false)
@@ -211,6 +246,15 @@ export default function App() {
       // Ignore storage errors
     }
   }, [activeChatId])
+
+  // Persist user settings to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings))
+    } catch {
+      // Ignore storage errors
+    }
+  }, [settings])
 
   // Poll backend health
   useEffect(() => {
@@ -329,6 +373,28 @@ export default function App() {
     [activeChatId],
   )
 
+  const handleUpdateSettings = useCallback((patch) => {
+    setSettings((prev) => ({
+      ...prev,
+      ...patch,
+    }))
+  }, [])
+
+  const handleClearAllChats = useCallback(() => {
+    abortControllerRef.current?.abort()
+    abortControllerRef.current = null
+    setIsStreaming(false)
+    setActiveChatId(null)
+    setConversations([])
+    setInput('')
+    try {
+      localStorage.removeItem(STORAGE_KEY)
+      localStorage.removeItem(ACTIVE_CHAT_KEY)
+    } catch {
+      // Ignore storage errors
+    }
+  }, [])
+
   const handleModelChange = useCallback(
     (nextModel) => {
       setModel(nextModel)
@@ -437,6 +503,8 @@ export default function App() {
           body: JSON.stringify({
             messages: historyPayload,
             model,
+            systemPrompt: settings.systemPrompt.trim() || DEFAULT_SYSTEM_PROMPT,
+            temperature: settings.temperature,
           }),
           signal: controller.signal,
         })
@@ -591,7 +659,7 @@ export default function App() {
         setIsStreaming(false)
       }
     },
-    [activeChatId, conversations, isStreaming, model, updateAssistantMessage],
+    [activeChatId, conversations, isStreaming, model, settings, updateAssistantMessage],
   )
 
   const handleSubmit = (e) => {
@@ -704,6 +772,17 @@ export default function App() {
               </select>
               <ChevronDown className="pointer-events-none absolute top-1/2 right-2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
             </div>
+
+            {/* Settings button */}
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              title="Settings"
+              aria-label="Open settings"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.1] bg-white/[0.04] text-zinc-300 transition hover:border-red-500/40 hover:bg-red-600/10 hover:text-white active:scale-[0.97]"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
 
             {/* New Chat button */}
             <button
@@ -906,6 +985,16 @@ export default function App() {
           </form>
         </footer>
       </div>
+      {/* Settings modal */}
+      <SettingsModal
+        isOpen={settingsOpen}
+        settings={settings}
+        defaultSystemPrompt={DEFAULT_SYSTEM_PROMPT}
+        conversationCount={conversations.filter((c) => c.messages.length > 0).length}
+        onClose={() => setSettingsOpen(false)}
+        onUpdateSettings={handleUpdateSettings}
+        onClearAllChats={handleClearAllChats}
+      />
     </div>
   )
 }

@@ -5,6 +5,8 @@ import OpenAI from "openai";
 
 const app = express();
 const PORT = Number(process.env.PORT) || 5000;
+const SYSTEM_PROMPT =
+  "You are ONE7 AI, a concise, capable, and helpful AI assistant. Respond clearly using clean Markdown when appropriate.";
 
 app.use(cors());
 app.use(express.json({ limit: "2mb" }));
@@ -38,7 +40,7 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.post("/api/chat", async (req, res) => {
-  const { messages, model } = req.body ?? {};
+  const { messages, model, systemPrompt, temperature } = req.body ?? {};
 
   if (!Array.isArray(messages) || messages.length === 0) {
     return res.status(400).json({ error: "A non-empty messages array is required." });
@@ -52,6 +54,25 @@ app.post("/api/chat", async (req, res) => {
   }
 
   const selectedModel = model || process.env.DEFAULT_MODEL || "openrouter/free";
+  const resolvedSystemPrompt =
+    typeof systemPrompt === "string" && systemPrompt.trim()
+      ? systemPrompt.trim()
+      : SYSTEM_PROMPT;
+  const numericTemperature =
+    typeof temperature === "number"
+      ? temperature
+      : typeof temperature === "string" && temperature.trim() !== ""
+        ? Number(temperature)
+        : NaN;
+  const resolvedTemperature = Number.isFinite(numericTemperature)
+    ? Math.min(2, Math.max(0, numericTemperature))
+    : 0.7;
+
+  const upstreamMessages = [
+    { role: "system", content: resolvedSystemPrompt },
+    ...messages.filter((msg) => msg && msg.role !== "system"),
+  ];
+
   const controller = new AbortController();
 
   res.once("close", () => {
@@ -64,7 +85,8 @@ app.post("/api/chat", async (req, res) => {
     const stream = await client.chat.completions.create(
       {
         model: selectedModel,
-        messages,
+        messages: upstreamMessages,
+        temperature: resolvedTemperature,
         stream: true,
       },
       { signal: controller.signal }
