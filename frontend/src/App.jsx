@@ -2,26 +2,19 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
   ArrowUp,
-  Brain,
   Check,
   ChevronDown,
-  Code2,
   Copy,
-  GraduationCap,
   PanelLeft,
-  PenTool,
   Plus,
   Settings,
-  Sparkles,
   Square,
-  Zap,
 } from 'lucide-react'
 import AuthModal from './components/AuthModal'
 import ChatSidebar from './components/ChatSidebar'
 import MarkdownMessage from './components/MarkdownMessage'
 import SettingsModal from './components/SettingsModal'
 import {
-  AGENTS,
   DEFAULT_AGENT_ID,
   DEFAULT_SYSTEM_PROMPT,
   getAgentById,
@@ -48,31 +41,13 @@ const SETTINGS_STORAGE_KEY = 'one7_ai_settings_v1'
 const DEFAULT_TEMPERATURE = 0.7
 const EMPTY_MESSAGES = []
 
-const AGENT_ICONS = {
-  sparkles: Sparkles,
-  code: Code2,
-  brain: Brain,
-  'graduation-cap': GraduationCap,
-  'pen-tool': PenTool,
+function getTimeGreeting(date = new Date()) {
+  const hour = date.getHours()
+  if (hour >= 5 && hour < 12) return 'Good morning'
+  if (hour >= 12 && hour < 17) return 'Good afternoon'
+  if (hour >= 17 && hour < 21) return 'Good evening'
+  return "What's on your mind?"
 }
-
-const STARTER_PROMPTS = [
-  {
-    icon: Sparkles,
-    title: 'Explain a concept simply',
-    prompt: 'Explain how quantum entanglement works using a clear everyday analogy.',
-  },
-  {
-    icon: Code2,
-    title: 'Architect a feature',
-    prompt: 'Design a clean folder structure and data flow for a real-time React + Express app.',
-  },
-  {
-    icon: Zap,
-    title: 'Sharpen my writing',
-    prompt: 'Rewrite a product launch announcement to sound bold, concise, and cinematic.',
-  },
-]
 
 function createId() {
   return typeof crypto !== 'undefined' && crypto.randomUUID
@@ -174,24 +149,24 @@ function loadSettings() {
 function getStatusMeta(health) {
   if (health.status === 'checking') {
     return {
-      dotClass: 'bg-[#FFF0DC]/40',
+      dotClass: 'bg-white/40',
       title: 'Checking backend connection',
     }
   }
   if (health.status === 'offline') {
     return {
-      dotClass: 'bg-[#FFF0DC]/30 ring-1 ring-[#9E141F]/70',
+      dotClass: 'bg-transparent ring-1 ring-white/50',
       title: `Backend unreachable at ${API_BASE}`,
     }
   }
   if (!health.keyConfigured) {
     return {
-      dotClass: 'bg-amber-300',
+      dotClass: 'bg-white/60',
       title: 'Backend online, but OPENROUTER_API_KEY is not set',
     }
   }
   return {
-    dotClass: 'bg-[#9E141F]',
+    dotClass: 'bg-white',
     title: 'Connected to ONE7 AI backend',
   }
 }
@@ -880,9 +855,11 @@ export default function App() {
 
   const statusMeta = getStatusMeta(health)
   const canSend = input.trim().length > 0 && !isStreaming
+  const greeting = getTimeGreeting()
+  const showNightPromptOnly = greeting === "What's on your mind?"
 
   return (
-    <div className="relative flex h-dvh w-full max-w-full overflow-hidden bg-[#120406] text-[#FFF0DC]">
+    <div className="relative flex h-dvh w-full max-w-full overflow-hidden bg-[#000000] text-white">
       {/* Collapsible left sidebar (desktop) / slide-over drawer (mobile) */}
       <ChatSidebar
         conversations={conversations}
@@ -904,9 +881,9 @@ export default function App() {
       />
 
       {/* Main chat shell */}
-      <div className="relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden bg-[#120406]">
+      <div className="relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden bg-[#000000]">
         {/* Ultra-clean top header */}
-        <header className="relative z-20 shrink-0 border-b border-[#FFF0DC]/[0.08] bg-[#120406]/85 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
+        <header className="relative z-20 shrink-0 border-b border-white/[0.1] bg-[#000000]/85 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
           <div className="flex h-14 items-center justify-between gap-2 px-3 sm:px-5">
             <div className="flex min-w-0 shrink-0 items-center gap-2 sm:gap-2.5">
               {/* Sidebar toggle */}
@@ -915,7 +892,7 @@ export default function App() {
                 onClick={handleToggleSidebar}
                 title="Toggle chat history"
                 aria-label="Toggle chat history sidebar"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#FFF0DC]/70 transition hover:bg-[#1F080B] hover:text-[#FFF0DC] active:scale-[0.97]"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white/65 transition hover:bg-[#141414] hover:text-white active:scale-[0.97]"
               >
                 <PanelLeft className="h-4 w-4" />
               </button>
@@ -925,19 +902,17 @@ export default function App() {
                   desktopSidebarOpen ? 'md:hidden' : 'md:flex'
                 }`}
               >
-                <div className="signature-gradient-border shrink-0 rounded-[9px] p-[1px]">
-                  <img
-                    src="/logo.png"
-                    alt="ONE7 AI"
-                    className="block h-6 w-6 rounded-[8px] bg-[#120406] object-cover"
-                  />
-                </div>
-                <span className="hidden text-sm font-semibold tracking-[0.12em] text-[#FFF0DC] sm:inline">
-                  ONE7 <span className="text-[#E06C75]">AI</span>
+                <img
+                  src="/logo.png"
+                  alt="ONE7 AI"
+                  className="block h-6 w-6 shrink-0 rounded-md bg-black object-cover ring-1 ring-white/[0.14]"
+                />
+                <span className="hidden text-sm font-semibold tracking-[0.12em] text-white sm:inline">
+                  ONE7 <span className="text-white/55">AI</span>
                 </span>
               </div>
 
-              {/* Minimal live connection dot (no pill clutter) */}
+              {/* Minimal live connection dot */}
               <span
                 title={statusMeta.title}
                 aria-label={statusMeta.title}
@@ -953,19 +928,19 @@ export default function App() {
                   value={model}
                   onChange={(e) => handleModelChange(e.target.value)}
                   disabled={isStreaming}
-                  className="h-8 w-full cursor-pointer appearance-none truncate rounded-lg border border-[#FFF0DC]/[0.12] bg-[#1F080B]/80 pr-7 pl-2.5 text-xs font-medium text-[#FFF0DC] transition outline-none hover:border-[#FFF0DC]/25 focus:border-[#9E141F]/70 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="h-8 w-full cursor-pointer appearance-none truncate rounded-lg border border-white/[0.14] bg-[#0A0A0A] pr-7 pl-2.5 text-xs font-medium text-white transition outline-none hover:border-white/30 focus:border-white/55 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {MODEL_GROUPS.map((group) => (
                     <optgroup
                       key={group.label}
                       label={group.label}
-                      className="bg-[#120406] text-[#FFF0DC]/55"
+                      className="bg-[#000000] text-white/50"
                     >
                       {group.models.map((m) => (
                         <option
                           key={m.id}
                           value={m.id}
-                          className="bg-[#1F080B] text-[#FFF0DC]"
+                          className="bg-[#0A0A0A] text-white"
                         >
                           {m.label}
                         </option>
@@ -973,7 +948,7 @@ export default function App() {
                     </optgroup>
                   ))}
                 </select>
-                <ChevronDown className="pointer-events-none absolute top-1/2 right-2 h-3.5 w-3.5 -translate-y-1/2 text-[#FFF0DC]/50" />
+                <ChevronDown className="pointer-events-none absolute top-1/2 right-2 h-3.5 w-3.5 -translate-y-1/2 text-white/50" />
               </div>
 
               {/* Settings button */}
@@ -982,7 +957,7 @@ export default function App() {
                 onClick={() => setSettingsOpen(true)}
                 title="Settings"
                 aria-label="Open settings"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#FFF0DC]/70 transition hover:bg-[#1F080B] hover:text-[#FFF0DC] active:scale-[0.97]"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white/65 transition hover:bg-[#141414] hover:text-white active:scale-[0.97]"
               >
                 <Settings className="h-4 w-4" />
               </button>
@@ -993,14 +968,10 @@ export default function App() {
                 onClick={handleNewChat}
                 title="New Chat"
                 aria-label="Start new chat"
-                className="group relative inline-flex h-8 shrink-0 items-center gap-1.5 overflow-hidden rounded-lg border border-[#FFF0DC]/[0.12] bg-[#1F080B]/80 px-2.5 text-xs font-medium text-[#FFF0DC] transition hover:border-[#9E141F]/55 active:scale-[0.97] sm:px-3"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-white px-2.5 text-xs font-semibold text-black transition hover:bg-white/85 active:scale-[0.97] sm:px-3"
               >
-                <span
-                  aria-hidden="true"
-                  className="signature-gradient-bg pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-200 group-hover:opacity-20"
-                />
-                <Plus className="relative h-3.5 w-3.5 text-[#E06C75]" />
-                <span className="relative hidden sm:inline">New</span>
+                <Plus className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">New</span>
               </button>
             </div>
           </div>
@@ -1014,61 +985,16 @@ export default function App() {
         >
           <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col py-6 sm:py-10">
             {messages.length === 0 ? (
-              /* Minimal welcoming empty state */
+              /* Ultra-minimal dynamic time greeting empty state */
               <div className="my-auto flex flex-col items-center text-center animate-fade-up">
-                <div className="signature-gradient-border mb-5 rounded-[20px] p-[1.5px] shadow-[0_16px_44px_-20px_rgba(158,20,31,0.45)]">
-                  <img
-                    src="/logo.png"
-                    alt="ONE7 AI"
-                    className="block h-16 w-16 rounded-[18.5px] bg-[#120406] object-cover"
-                  />
-                </div>
-
-                <h1 className="text-2xl font-semibold tracking-tight text-[#FFF0DC] sm:text-[28px]">
-                  What&apos;s on your mind?
+                <h1 className="text-3xl font-medium tracking-tight text-white sm:text-4xl">
+                  {greeting}
                 </h1>
-
-                {/* Minimal Agent mode pills */}
-                <div className="mt-6 flex w-full max-w-full flex-wrap items-center justify-center gap-2">
-                  {AGENTS.map((agent) => {
-                    const Icon = AGENT_ICONS[agent.icon] || Sparkles
-                    const isActive = settings.agentId === agent.id
-                    return (
-                      <button
-                        key={agent.id}
-                        type="button"
-                        onClick={() => handleSelectAgent(agent)}
-                        title={`${agent.tagline} · temp ${agent.temperature.toFixed(1)}`}
-                        className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition active:scale-[0.97] ${
-                          isActive
-                            ? 'border-[#9E141F]/70 bg-[#9E141F]/16 text-[#FFF0DC]'
-                            : 'border-[#FFF0DC]/[0.12] bg-[#1F080B]/55 text-[#FFF0DC]/72 hover:border-[#FFF0DC]/28 hover:text-[#FFF0DC]'
-                        }`}
-                      >
-                        <Icon
-                          className={`h-3.5 w-3.5 ${
-                            isActive ? 'text-[#E06C75]' : 'text-[#FFF0DC]/50'
-                          }`}
-                        />
-                        <span>{agent.name}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-
-                {/* Lightweight suggestion chips */}
-                <div className="mt-5 flex w-full max-w-xl flex-wrap items-center justify-center gap-2">
-                  {STARTER_PROMPTS.map((item) => (
-                    <button
-                      key={item.title}
-                      type="button"
-                      onClick={() => sendMessage(item.prompt)}
-                      className="inline-flex items-center rounded-xl border border-[#FFF0DC]/[0.09] bg-transparent px-3 py-1.5 text-xs text-[#FFF0DC]/65 transition hover:border-[#9E141F]/45 hover:bg-[#1F080B]/55 hover:text-[#FFF0DC] active:scale-[0.98]"
-                    >
-                      {item.title}
-                    </button>
-                  ))}
-                </div>
+                {!showNightPromptOnly && (
+                  <p className="mt-2.5 text-sm text-white/50">
+                    What&apos;s on your mind?
+                  </p>
+                )}
               </div>
             ) : (
               /* Message list */
@@ -1082,7 +1008,7 @@ export default function App() {
                         key={msg.id}
                         className="flex justify-end animate-fade-up"
                       >
-                        <div className="max-w-[85%] rounded-2xl rounded-br-md border border-[#9E141F]/40 bg-[rgba(121,11,19,0.22)] px-4 py-3 text-[15px] leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-[#FFF0DC] sm:max-w-[75%]">
+                        <div className="max-w-[85%] rounded-2xl rounded-br-md border border-white/[0.14] bg-[#141414] px-4 py-3 text-[15px] leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-white sm:max-w-[75%]">
                           {msg.content}
                         </div>
                       </div>
@@ -1095,10 +1021,10 @@ export default function App() {
                         key={msg.id}
                         className="flex items-start gap-3 animate-fade-up"
                       >
-                        <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#9E141F]/15 text-[#E06C75]">
+                        <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/[0.1] text-white">
                           <AlertCircle className="h-4 w-4" />
                         </div>
-                        <div className="max-w-[88%] rounded-2xl border border-[#9E141F]/35 bg-[#9E141F]/10 px-4 py-3 text-sm leading-relaxed text-[#FFF0DC] sm:max-w-[80%]">
+                        <div className="max-w-[88%] rounded-2xl border border-white/[0.2] bg-[#0A0A0A] px-4 py-3 text-sm leading-relaxed text-white sm:max-w-[80%]">
                           <p className="whitespace-pre-wrap break-words">{msg.content}</p>
                         </div>
                       </div>
@@ -1113,7 +1039,7 @@ export default function App() {
                       <img
                         src="/logo.png"
                         alt="ONE7 AI"
-                        className="mt-1 h-7 w-7 shrink-0 rounded-lg bg-[#1F080B] object-cover ring-1 ring-[#FFF0DC]/[0.12]"
+                        className="mt-1 h-7 w-7 shrink-0 rounded-lg bg-black object-cover ring-1 ring-white/[0.14]"
                       />
                       <div className="min-w-0 max-w-[calc(100%-2.5rem)] flex-1">
                         <div className="block w-full max-w-full overflow-hidden py-0.5">
@@ -1125,8 +1051,8 @@ export default function App() {
 
                         {/* Mid-stream error notice if content was already partially streamed */}
                         {msg.error && (
-                          <div className="mt-2 flex items-start gap-2 rounded-xl border border-[#9E141F]/35 bg-[#9E141F]/10 px-3 py-2 text-xs text-[#FFF0DC]">
-                            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#E06C75]" />
+                          <div className="mt-2 flex items-start gap-2 rounded-xl border border-white/[0.2] bg-[#0A0A0A] px-3 py-2 text-xs text-white/90">
+                            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
                             <span className="whitespace-pre-wrap break-words">
                               {msg.error}
                             </span>
@@ -1139,12 +1065,12 @@ export default function App() {
                             <button
                               type="button"
                               onClick={() => handleCopy(msg.id, msg.content)}
-                              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-[#FFF0DC]/50 transition hover:bg-[#1F080B]/70 hover:text-[#FFF0DC]"
+                              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-white/45 transition hover:bg-[#141414] hover:text-white"
                             >
                               {copiedId === msg.id ? (
                                 <>
-                                  <Check className="h-3 w-3 text-emerald-300" />
-                                  <span className="text-emerald-300">Copied</span>
+                                  <Check className="h-3 w-3" />
+                                  <span>Copied</span>
                                 </>
                               ) : (
                                 <>
@@ -1168,7 +1094,7 @@ export default function App() {
         {/* Airy floating bottom composer */}
         <footer className="relative z-20 shrink-0 px-3.5 pt-2 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:px-6 sm:pb-5">
           <form onSubmit={handleSubmit} className="mx-auto w-full max-w-3xl">
-            <div className="relative flex items-end gap-2 rounded-2xl border border-[#FFF0DC]/[0.14] bg-[#1F080B]/90 p-2 shadow-[0_14px_38px_-18px_rgba(0,0,0,0.65)] backdrop-blur-xl transition focus-within:border-[#9E141F]/60 focus-within:shadow-[0_0_0_1px_rgba(158,20,31,0.22),0_16px_40px_-18px_rgba(158,20,31,0.22)]">
+            <div className="relative flex items-end gap-2 rounded-2xl border border-white/[0.14] bg-[#0A0A0A] p-2 shadow-[0_14px_38px_-18px_rgba(0,0,0,0.9)] transition focus-within:border-white/40">
               <textarea
                 ref={textareaRef}
                 rows={1}
@@ -1176,7 +1102,7 @@ export default function App() {
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder="Ask anything…"
-                className="max-h-[160px] min-h-[40px] min-w-0 flex-1 resize-none bg-transparent px-3 py-2 text-base leading-relaxed text-[#FFF0DC] placeholder-[#FFF0DC]/45 outline-none sm:max-h-[180px] sm:text-[15px]"
+                className="max-h-[160px] min-h-[40px] min-w-0 flex-1 resize-none bg-transparent px-3 py-2 text-base leading-relaxed text-white placeholder-white/40 outline-none sm:max-h-[180px] sm:text-[15px]"
               />
 
               {isStreaming ? (
@@ -1185,9 +1111,9 @@ export default function App() {
                   onClick={handleStop}
                   title="Stop generating"
                   aria-label="Stop generating"
-                  className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-[#9E141F]/45 bg-[#9E141F]/20 px-3 text-xs font-medium text-[#FFF0DC] transition hover:bg-[#9E141F]/35 active:scale-[0.97]"
+                  className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.2] bg-[#141414] px-3 text-xs font-medium text-white transition hover:bg-white hover:text-black active:scale-[0.97]"
                 >
-                  <Square className="h-3.5 w-3.5 fill-current text-[#E06C75]" />
+                  <Square className="h-3.5 w-3.5 fill-current" />
                   <span className="hidden sm:inline">Stop</span>
                 </button>
               ) : (
@@ -1196,15 +1122,9 @@ export default function App() {
                   disabled={!canSend}
                   title="Send message"
                   aria-label="Send message"
-                  className="group relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#790B13] text-[#FFF0DC] transition hover:bg-[#9E141F] active:scale-[0.95] disabled:cursor-not-allowed disabled:bg-[#FFF0DC]/[0.08] disabled:text-[#FFF0DC]/35"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-black transition hover:bg-white/85 active:scale-[0.95] disabled:cursor-not-allowed disabled:bg-white/[0.08] disabled:text-white/30"
                 >
-                  {canSend && (
-                    <span
-                      aria-hidden="true"
-                      className="signature-gradient-bg pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-200 group-hover:opacity-100"
-                    />
-                  )}
-                  <ArrowUp className="relative h-4 w-4 stroke-[2.25]" />
+                  <ArrowUp className="h-4 w-4 stroke-[2.25]" />
                 </button>
               )}
             </div>

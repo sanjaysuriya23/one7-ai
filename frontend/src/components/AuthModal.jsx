@@ -122,25 +122,25 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
       {/* Backdrop */}
       <div
         onClick={handleClose}
-        className="fixed inset-0 bg-[#0C0204]/80 backdrop-blur-xs transition-opacity"
+        className="fixed inset-0 bg-black/80 backdrop-blur-xs transition-opacity"
       />
 
       {/* Panel */}
-      <div className="relative z-10 w-full max-w-md overflow-hidden rounded-2xl border border-[#FFF0DC]/[0.14] bg-[#1F080B] shadow-[0_24px_80px_-16px_rgba(0,0,0,0.65)] animate-fade-up">
+      <div className="relative z-10 w-full max-w-md overflow-hidden rounded-2xl border border-white/[0.14] bg-[#0A0A0A] shadow-[0_24px_80px_-16px_rgba(0,0,0,0.9)] animate-fade-up">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#FFF0DC]/[0.1] px-5 py-4">
+        <div className="flex items-center justify-between border-b border-white/[0.1] px-5 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#9E141F]/15 text-[#E06C75]">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/[0.08] text-white">
               <Cloud className="h-4 w-4" />
             </div>
             <div>
               <h2
                 id="auth-modal-title"
-                className="text-sm font-semibold tracking-wide text-[#FFF0DC]"
+                className="text-sm font-semibold tracking-wide text-white"
               >
                 {mode === 'signin' ? 'Sign In' : 'Create Account'}
               </h2>
-              <p className="text-[11px] text-[#FFF0DC]/60">
+              <p className="text-[11px] text-white/55">
                 Sync conversations across devices
               </p>
             </div>
@@ -150,7 +150,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
             type="button"
             onClick={handleClose}
             aria-label="Close sign in dialog"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#FFF0DC]/60 transition hover:bg-[#FFF0DC]/[0.08] hover:text-[#FFF0DC]"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/55 transition hover:bg-white/[0.08] hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
@@ -158,14 +158,14 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
 
         {/* Mode toggle */}
         <div className="px-5 pt-4">
-          <div className="grid grid-cols-2 gap-1 rounded-xl border border-[#FFF0DC]/[0.1] bg-[#120406]/70 p-1">
+          <div className="grid grid-cols-2 gap-1 rounded-xl border border-white/[0.1] bg-[#141414] p-1">
             <button
               type="button"
               onClick={() => switchMode('signin')}
               className={`rounded-lg py-1.5 text-xs font-semibold transition ${
                 mode === 'signin'
-                  ? 'bg-[#9E141F]/20 text-[#FFF0DC] shadow-[inset_0_0_0_1px_rgba(158,20,31,0.45)]'
-                  : 'text-[#FFF0DC]/55 hover:text-[#FFF0DC]'
+                  ? 'bg-white text-black'
+                  : 'text-white/60 hover:text-white'
               }`}
             >
               Sign In
@@ -175,8 +175,8 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
               onClick={() => switchMode('signup')}
               className={`rounded-lg py-1.5 text-xs font-semibold transition ${
                 mode === 'signup'
-                  ? 'bg-[#9E141F]/20 text-[#FFF0DC] shadow-[inset_0_0_0_1px_rgba(158,20,31,0.45)]'
-                  : 'text-[#FFF0DC]/55 hover:text-[#FFF0DC]'
+                  ? 'bg-white text-black'
+                  : 'text-white/60 hover:text-white'
               }`}
             >
               Sign Up
@@ -187,15 +187,15 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
         {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-4 p-5">
           {error && (
-            <div className="flex items-start gap-2 rounded-xl border border-[#9E141F]/35 bg-[#9E141F]/12 px-3 py-2.5 text-xs text-[#FFF0DC]">
-              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#E06C75]" />
+            <div className="flex items-start gap-2 rounded-xl border border-white/[0.22] bg-[#141414] px-3 py-2.5 text-xs text-white">
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
               <span>{error}</span>
             </div>
           )}
 
           {notice && (
-            <div className="flex items-start gap-2 rounded-xl border border-emerald-400/30 bg-emerald-500/12 px-3 py-2.5 text-xs text-emerald-100">
-              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-300" />
+            <div className="flex items-start gap-2 rounded-xl border border-white/[0.22] bg-[#141414] px-3 py-2.5 text-xs text-white/90">
+              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
               <span>{notice}</span>
             </div>
           )}
@@ -203,7 +203,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
           <div>
             <label
               htmlFor="auth-email"
-              className="mb-1.5 block text-xs font-medium text-[#FFF0DC]/80"
+              className="mb-1.5 block text-xs font-medium text-white/80"
             >
               Email
             </label>
@@ -215,14 +215,14 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              className="h-10 w-full rounded-xl border border-[#FFF0DC]/[0.12] bg-[#120406]/80 px-3.5 text-base text-[#FFF0DC] placeholder-[#FFF0DC]/35 transition outline-none focus:border-[#9E141F]/70 focus:shadow-[0_0_0_2px_rgba(158,20,31,0.18)] sm:text-sm"
+              className="h-10 w-full rounded-xl border border-white/[0.12] bg-[#141414] px-3.5 text-base text-white placeholder-white/35 transition outline-none focus:border-white/55 sm:text-sm"
             />
           </div>
 
           <div>
             <label
               htmlFor="auth-password"
-              className="mb-1.5 block text-xs font-medium text-[#FFF0DC]/80"
+              className="mb-1.5 block text-xs font-medium text-white/80"
             >
               Password
             </label>
@@ -238,13 +238,13 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                 placeholder={
                   mode === 'signup' ? 'At least 6 characters' : 'Enter your password'
                 }
-                className="h-10 w-full rounded-xl border border-[#FFF0DC]/[0.12] bg-[#120406]/80 pr-10 pl-3.5 text-base text-[#FFF0DC] placeholder-[#FFF0DC]/35 transition outline-none focus:border-[#9E141F]/70 focus:shadow-[0_0_0_2px_rgba(158,20,31,0.18)] sm:text-sm"
+                className="h-10 w-full rounded-xl border border-white/[0.12] bg-[#141414] pr-10 pl-3.5 text-base text-white placeholder-white/35 transition outline-none focus:border-white/55 sm:text-sm"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-md p-1 text-[#FFF0DC]/45 transition hover:text-[#FFF0DC]"
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-md p-1 text-white/45 transition hover:text-white"
               >
                 {showPassword ? (
                   <EyeOff className="h-4 w-4" />
@@ -258,7 +258,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
           <button
             type="submit"
             disabled={loading}
-            className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#790B13] text-xs font-semibold tracking-wide text-[#FFF0DC] transition hover:bg-[#9E141F] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+            className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-white text-xs font-semibold tracking-wide text-black transition hover:bg-white/85 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             <span>
@@ -272,7 +272,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
             </span>
           </button>
 
-          <p className="text-center text-[11px] text-[#FFF0DC]/50">
+          <p className="text-center text-[11px] text-white/45">
             Local chats stay saved in your browser when signed out.
           </p>
         </form>
