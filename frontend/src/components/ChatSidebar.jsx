@@ -1,7 +1,6 @@
 import {
   Cloud,
   CloudOff,
-  Flame,
   Loader2,
   LogIn,
   LogOut,
@@ -48,9 +47,11 @@ export default function ChatSidebar({
       {/* Sidebar header */}
       <div className="flex h-14 shrink-0 items-center justify-between border-b border-white/[0.08] px-4">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-red-500/30 bg-gradient-to-br from-red-600/25 to-red-950/60 shadow-[0_0_18px_-4px_rgba(220,38,38,0.5)]">
-            <Flame className="h-4 w-4 text-red-500" />
-          </div>
+          <img
+            src="/logo.png"
+            alt="ONE7 AI"
+            className="h-7 w-7 rounded-lg object-cover ring-1 ring-white/15 shadow-[0_0_18px_-4px_rgba(99,102,241,0.5)]"
+          />
           <span className="text-sm font-semibold tracking-[0.14em] text-white">
             ONE7 <span className="text-red-500">AI</span>
           </span>

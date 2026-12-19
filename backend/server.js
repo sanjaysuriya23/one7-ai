@@ -7,10 +7,13 @@ const app = express();
 const PORT = Number(process.env.PORT) || 5000;
 const FALLBACK_MODEL = "openrouter/free";
 const MAX_HISTORY_MESSAGES = 20;
+const FIRST_TOKEN_TIMEOUT_MS = 35000;
 const SYSTEM_PROMPT =
   "You are ONE7 AI, a concise, capable, and helpful AI assistant. Respond clearly using clean Markdown when appropriate.";
 const RATE_LIMIT_ERROR_MESSAGE =
   "This free model is currently rate-limited (per-minute or daily cap). Please wait a moment and try again, or switch to another free model from the dropdown.";
+const TIMEOUT_ERROR_MESSAGE =
+  "The selected model took too long to respond and timed out. Please try again or switch to another free model from the dropdown.";
 
 app.use(cors());
 app.use(express.json({ limit: "2mb" }));
@@ -50,14 +53,26 @@ function formatIstDateTime(date = new Date()) {
   return `${formatted.replace(" at ", ", ")} IST`;
 }
 
+function isTimeoutError(error) {
+  return (
+    error?.code === "ETIMEDOUT" ||
+    error?.name === "TimeoutError" ||
+    error?.name === "APIConnectionTimeoutError" ||
+    /timeout|timed out/i.test(String(error?.message || ""))
+  );
+}
+
 function isRetryableProviderError(error) {
+  if (isTimeoutError(error)) {
+    return true;
+  }
   const status = Number(error?.status ?? error?.code ?? error?.error?.code);
-  if (status === 429 || (status >= 500 && status < 600)) {
+  if (status === 429 || status === 408 || (status >= 500 && status < 600)) {
     return true;
   }
 
   const message = String(error?.message || error?.error?.message || "");
-  return /\b429\b|rate.?limit|provider returned error|temporarily unavailable|overloaded/i.test(
+  return /\b429\b|\b408\b|rate.?limit|provider returned error|temporarily unavailable|overloaded/i.test(
     message
   );
 }
@@ -129,33 +144,67 @@ app.post("/api/chat", async (req, res) => {
   };
 
   const streamModel = async (targetModel, fallbackFrom = null) => {
-    const stream = await client.chat.completions.create(
-      {
-        model: targetModel,
-        messages: upstreamMessages,
-        temperature: resolvedTemperature,
-        stream: true,
-      },
-      { signal: controller.signal }
-    );
+    const attemptController = new AbortController();
+    let timedOut = false;
+
+    const onClientAbort = () => attemptController.abort();
+    if (controller.signal.aborted) {
+      attemptController.abort();
+    } else {
+      controller.signal.addEventListener("abort", onClientAbort, { once: true });
+    }
+
+    const firstTokenTimer = setTimeout(() => {
+      timedOut = true;
+      attemptController.abort();
+    }, FIRST_TOKEN_TIMEOUT_MS);
 
     let metaSent = false;
 
-    for await (const chunk of stream) {
-      if (controller.signal.aborted || res.writableEnded) {
-        break;
+    try {
+      const stream = await client.chat.completions.create(
+        {
+          model: targetModel,
+          messages: upstreamMessages,
+          temperature: resolvedTemperature,
+          stream: true,
+        },
+        { signal: attemptController.signal }
+      );
+
+      for await (const chunk of stream) {
+        if (controller.signal.aborted || res.writableEnded) {
+          break;
+        }
+
+        if (chunk?.error) {
+          const streamErr = new Error(
+            chunk.error.message || "Provider returned error"
+          );
+          streamErr.status = chunk.error.code;
+          throw streamErr;
+        }
+
+        const content = chunk.choices?.[0]?.delta?.content;
+        if (content) {
+          clearTimeout(firstTokenTimer);
+          if (!res.headersSent) {
+            openSseStream();
+          }
+          if (fallbackFrom && !metaSent) {
+            res.write(
+              `data: ${JSON.stringify({
+                meta: { fallbackFrom, modelUsed: targetModel },
+              })}\n\n`
+            );
+            metaSent = true;
+          }
+          res.write(`data: ${JSON.stringify({ content })}\n\n`);
+          tokensSent = true;
+        }
       }
 
-      if (chunk?.error) {
-        const streamErr = new Error(
-          chunk.error.message || "Provider returned error"
-        );
-        streamErr.status = chunk.error.code;
-        throw streamErr;
-      }
-
-      const content = chunk.choices?.[0]?.delta?.content;
-      if (content) {
+      if (!controller.signal.aborted && !res.writableEnded) {
         if (!res.headersSent) {
           openSseStream();
         }
@@ -165,41 +214,41 @@ app.post("/api/chat", async (req, res) => {
               meta: { fallbackFrom, modelUsed: targetModel },
             })}\n\n`
           );
-          metaSent = true;
         }
-        res.write(`data: ${JSON.stringify({ content })}\n\n`);
-        tokensSent = true;
+        res.write("data: [DONE]\n\n");
+        res.end();
       }
-    }
-
-    if (!controller.signal.aborted && !res.writableEnded) {
-      if (!res.headersSent) {
-        openSseStream();
+    } catch (err) {
+      if (timedOut && !controller.signal.aborted) {
+        const timeoutErr = new Error(TIMEOUT_ERROR_MESSAGE);
+        timeoutErr.code = "ETIMEDOUT";
+        timeoutErr.status = 504;
+        throw timeoutErr;
       }
-      if (fallbackFrom && !metaSent) {
-        res.write(
-          `data: ${JSON.stringify({
-            meta: { fallbackFrom, modelUsed: targetModel },
-          })}\n\n`
-        );
-      }
-      res.write("data: [DONE]\n\n");
-      res.end();
+      throw err;
+    } finally {
+      clearTimeout(firstTokenTimer);
+      controller.signal.removeEventListener("abort", onClientAbort);
     }
   };
 
   const sendErrorResponse = (error) => {
+    const timedOut = isTimeoutError(error);
     const retryable = isRetryableProviderError(error);
-    const message = retryable
-      ? RATE_LIMIT_ERROR_MESSAGE
-      : error?.message || "Failed to stream response from OpenRouter.";
+    const message = timedOut
+      ? TIMEOUT_ERROR_MESSAGE
+      : retryable
+        ? RATE_LIMIT_ERROR_MESSAGE
+        : error?.message || "Failed to stream response from OpenRouter.";
 
     if (!res.headersSent) {
-      const status = retryable
-        ? 429
-        : Number.isInteger(error?.status) && error.status >= 400 && error.status < 600
-          ? error.status
-          : 500;
+      const status = timedOut
+        ? 504
+        : retryable
+          ? 429
+          : Number.isInteger(error?.status) && error.status >= 400 && error.status < 600
+            ? error.status
+            : 500;
       return res.status(status).json({ error: message });
     }
 

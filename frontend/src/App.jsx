@@ -7,7 +7,6 @@ import {
   ChevronDown,
   Code2,
   Copy,
-  Flame,
   GraduationCap,
   PanelLeft,
   PenTool,
@@ -38,7 +37,10 @@ import {
 } from './lib/chatSync'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/+$/, '')
+const DEFAULT_API_BASE = import.meta.env.PROD
+  ? 'https://one7-ai-api.onrender.com'
+  : 'http://localhost:5000'
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE).replace(/\/+$/, '')
 const HEALTH_POLL_INTERVAL_MS = 10000
 const STORAGE_KEY = 'one7_ai_conversations_v1'
 const ACTIVE_CHAT_KEY = 'one7_ai_active_chat_v1'
@@ -941,9 +943,11 @@ export default function App() {
                   desktopSidebarOpen ? 'md:hidden' : 'md:flex'
                 }`}
               >
-                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-red-500/30 bg-gradient-to-br from-red-600/25 to-red-950/60 shadow-[0_0_20px_-4px_rgba(220,38,38,0.5)]">
-                  <Flame className="h-4 w-4 text-red-500" />
-                </div>
+                <img
+                  src="/logo.png"
+                  alt="ONE7 AI"
+                  className="h-7 w-7 shrink-0 rounded-lg object-cover ring-1 ring-white/15 shadow-[0_0_18px_-4px_rgba(99,102,241,0.5)]"
+                />
                 <span className="hidden text-sm font-semibold tracking-[0.14em] text-white sm:inline">
                   ONE7 <span className="text-red-500">AI</span>
                 </span>
@@ -1041,9 +1045,11 @@ export default function App() {
             {messages.length === 0 ? (
               /* Welcoming empty state */
               <div className="my-auto flex flex-col items-center text-center animate-fade-up">
-                <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-red-500/30 bg-gradient-to-br from-red-600/20 via-[#140708] to-[#0a0a0a] shadow-[0_0_45px_-8px_rgba(220,38,38,0.55)]">
-                  <Flame className="h-7 w-7 text-red-500" />
-                </div>
+                <img
+                  src="/logo.png"
+                  alt="ONE7 AI"
+                  className="mb-5 h-16 w-16 rounded-2xl object-cover ring-1 ring-white/15 shadow-[0_0_45px_-8px_rgba(99,102,241,0.55)]"
+                />
 
                 <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
                   Welcome to <span className="text-red-500">ONE7 AI</span>
@@ -1157,9 +1163,11 @@ export default function App() {
                       key={msg.id}
                       className="group flex items-start gap-3 animate-fade-up"
                     >
-                      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-red-500/25 bg-[#120a0b]">
-                        <Flame className="h-4 w-4 text-red-500" />
-                      </div>
+                      <img
+                        src="/logo.png"
+                        alt="ONE7 AI"
+                        className="mt-0.5 h-8 w-8 shrink-0 rounded-xl object-cover ring-1 ring-white/15"
+                      />
                       <div className="min-w-0 max-w-[calc(100%-2.75rem)] flex-1 sm:max-w-[82%]">
                         <div className="block w-fit max-w-full overflow-hidden rounded-2xl rounded-tl-md border border-white/[0.08] bg-[#0d0d0d]/90 px-3.5 py-3 text-sm leading-relaxed text-zinc-100 shadow-[0_8px_30px_-18px_rgba(0,0,0,0.85)] backdrop-blur-sm sm:px-4">
                           <MarkdownMessage

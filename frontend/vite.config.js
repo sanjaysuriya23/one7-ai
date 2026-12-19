@@ -10,7 +10,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['pwa-icon.svg', 'pwa-192x192.png', 'pwa-512x512.png'],
+      includeAssets: ['logo.png', 'pwa-192x192.png', 'pwa-512x512.png'],
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
         navigateFallback: '/index.html',
@@ -20,8 +20,8 @@ export default defineConfig({
         name: 'ONE7 AI',
         short_name: 'ONE7 AI',
         description: 'Cinematic streaming AI chat powered by OpenRouter.',
-        theme_color: '#09090b',
-        background_color: '#09090b',
+        theme_color: '#080b12',
+        background_color: '#080b12',
         display: 'standalone',
         start_url: '/',
         scope: '/',
@@ -43,12 +43,6 @@ export default defineConfig({
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',
-          },
-          {
-            src: '/pwa-icon.svg',
-            sizes: 'any',
-            type: 'image/svg+xml',
-            purpose: 'any',
           },
         ],
       },
