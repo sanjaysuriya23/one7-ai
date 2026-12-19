@@ -1,5 +1,24 @@
 import { useEffect, useState } from 'react'
-import { RotateCcw, Settings, Trash2, X } from 'lucide-react'
+import {
+  Brain,
+  Code2,
+  GraduationCap,
+  PenTool,
+  RotateCcw,
+  Settings,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react'
+import { AGENTS } from '../data/agents'
+
+const AGENT_ICONS = {
+  sparkles: Sparkles,
+  code: Code2,
+  brain: Brain,
+  'graduation-cap': GraduationCap,
+  'pen-tool': PenTool,
+}
 
 function getTemperatureLabel(value) {
   if (value <= 0.3) return 'Precise'
@@ -14,6 +33,7 @@ export default function SettingsModal({
   conversationCount,
   onClose,
   onUpdateSettings,
+  onSelectAgent,
   onClearAllChats,
 }) {
   const [confirmingClear, setConfirmingClear] = useState(false)
@@ -61,9 +81,9 @@ export default function SettingsModal({
       />
 
       {/* Modal panel */}
-      <div className="relative z-10 flex w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-white/[0.1] bg-[#0a0a0a] shadow-[0_24px_80px_-16px_rgba(0,0,0,0.95),0_0_0_1px_rgba(220,38,38,0.12)] animate-fade-up">
+      <div className="relative z-10 flex max-h-[90svh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-white/[0.1] bg-[#0a0a0a] shadow-[0_24px_80px_-16px_rgba(0,0,0,0.95),0_0_0_1px_rgba(220,38,38,0.12)] animate-fade-up">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/[0.08] bg-[#0d0d0d] px-5 py-4">
+        <div className="flex shrink-0 items-center justify-between border-b border-white/[0.08] bg-[#0d0d0d] px-5 py-4">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-red-500/30 bg-red-600/15">
               <Settings className="h-4 w-4 text-red-400" />
@@ -76,7 +96,7 @@ export default function SettingsModal({
                 Settings
               </h2>
               <p className="text-[11px] text-zinc-500">
-                Customize ONE7 AI behavior and local storage
+                Choose an agent preset or customize ONE7 AI behavior
               </p>
             </div>
           </div>
@@ -91,10 +111,55 @@ export default function SettingsModal({
           </button>
         </div>
 
-        {/* Body */}
-        <div className="space-y-6 p-5">
-          {/* System Prompt */}
+        {/* Scrollable body */}
+        <div className="space-y-5 overflow-y-auto p-5">
+          {/* AI Agent Presets */}
           <div>
+            <div className="mb-2.5 flex items-center justify-between">
+              <span className="text-xs font-semibold tracking-wide text-zinc-200">
+                AI Agent Presets
+              </span>
+              {settings.agentId === 'custom' && (
+                <span className="rounded-md border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 text-[10px] font-medium text-zinc-400">
+                  Custom
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {AGENTS.map((agent) => {
+                const Icon = AGENT_ICONS[agent.icon] || Sparkles
+                const isActive = settings.agentId === agent.id
+                return (
+                  <button
+                    key={agent.id}
+                    type="button"
+                    onClick={() => onSelectAgent(agent)}
+                    title={`${agent.tagline} · temp ${agent.temperature.toFixed(1)}`}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition active:scale-[0.98] ${
+                      isActive
+                        ? 'border-red-500/55 bg-red-600/20 text-white shadow-[0_0_20px_-6px_rgba(220,38,38,0.65)]'
+                        : 'border-white/[0.1] bg-[#0e0e0e] text-zinc-300 hover:border-red-500/35 hover:bg-red-950/25 hover:text-white'
+                    }`}
+                  >
+                    <Icon
+                      className={`h-3.5 w-3.5 ${
+                        isActive ? 'text-red-400' : 'text-zinc-400'
+                      }`}
+                    />
+                    <span>{agent.name}</span>
+                  </button>
+                )
+              })}
+            </div>
+            <p className="mt-2 text-[11px] text-zinc-500">
+              Selecting a preset updates the system prompt, temperature, and
+              recommended free OpenRouter model.
+            </p>
+          </div>
+
+          {/* System Prompt */}
+          <div className="border-t border-white/[0.07] pt-5">
             <div className="mb-2 flex items-center justify-between gap-2">
               <label
                 htmlFor="settings-system-prompt"
@@ -104,10 +169,8 @@ export default function SettingsModal({
               </label>
               <button
                 type="button"
-                disabled={isDefaultPrompt}
-                onClick={() =>
-                  onUpdateSettings({ systemPrompt: defaultSystemPrompt })
-                }
+                disabled={isDefaultPrompt && settings.agentId === 'general'}
+                onClick={() => onSelectAgent(AGENTS[0])}
                 className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-zinc-400 transition hover:bg-white/[0.06] hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-zinc-400"
               >
                 <RotateCcw className="h-3 w-3" />
@@ -120,7 +183,10 @@ export default function SettingsModal({
               rows={4}
               value={settings.systemPrompt}
               onChange={(e) =>
-                onUpdateSettings({ systemPrompt: e.target.value })
+                onUpdateSettings({
+                  systemPrompt: e.target.value,
+                  agentId: 'custom',
+                })
               }
               placeholder={defaultSystemPrompt}
               className="w-full resize-y rounded-xl border border-white/[0.1] bg-[#060606] px-3.5 py-2.5 text-xs leading-relaxed text-zinc-100 placeholder-zinc-600 transition outline-none focus:border-red-500/55 focus:shadow-[0_0_0_1px_rgba(220,38,38,0.25)]"
@@ -158,7 +224,10 @@ export default function SettingsModal({
               step="0.1"
               value={settings.temperature}
               onChange={(e) =>
-                onUpdateSettings({ temperature: parseFloat(e.target.value) })
+                onUpdateSettings({
+                  temperature: parseFloat(e.target.value),
+                  agentId: 'custom',
+                })
               }
               style={{
                 background: `linear-gradient(to right, #dc2626 0%, #ef4444 ${temperaturePercent}%, rgba(255,255,255,0.1) ${temperaturePercent}%, rgba(255,255,255,0.1) 100%)`,
@@ -231,7 +300,7 @@ export default function SettingsModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t border-white/[0.08] bg-[#0d0d0d] px-5 py-3.5">
+        <div className="flex shrink-0 items-center justify-between border-t border-white/[0.08] bg-[#0d0d0d] px-5 py-3.5">
           <span className="text-[11px] text-zinc-500">
             Settings save automatically
           </span>

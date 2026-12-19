@@ -2,12 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
   ArrowUp,
+  Brain,
   Check,
   ChevronDown,
   Code2,
   Copy,
   Flame,
+  GraduationCap,
   PanelLeft,
+  PenTool,
   Plus,
   Settings,
   Sparkles,
@@ -17,26 +20,29 @@ import {
 import ChatSidebar from './components/ChatSidebar'
 import MarkdownMessage from './components/MarkdownMessage'
 import SettingsModal from './components/SettingsModal'
+import {
+  AGENTS,
+  DEFAULT_AGENT_ID,
+  DEFAULT_SYSTEM_PROMPT,
+  getAgentById,
+} from './data/agents'
+import { DEFAULT_MODEL, MODEL_GROUPS, getValidModelId } from './data/models'
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/+$/, '')
 const HEALTH_POLL_INTERVAL_MS = 10000
 const STORAGE_KEY = 'one7_ai_conversations_v1'
 const ACTIVE_CHAT_KEY = 'one7_ai_active_chat_v1'
 const SETTINGS_STORAGE_KEY = 'one7_ai_settings_v1'
-const DEFAULT_MODEL = 'openrouter/free'
-const DEFAULT_SYSTEM_PROMPT =
-  'You are ONE7 AI, a concise, capable, and helpful AI assistant. Respond clearly using clean Markdown when appropriate.'
 const DEFAULT_TEMPERATURE = 0.7
 const EMPTY_MESSAGES = []
 
-const MODELS = [
-  { id: 'openrouter/free', label: 'OpenRouter Free' },
-  { id: 'openai/gpt-4o-mini', label: 'GPT-4o Mini' },
-  { id: 'anthropic/claude-3.5-sonnet', label: 'Claude 3.5 Sonnet' },
-  { id: 'google/gemini-2.0-flash-001', label: 'Gemini 2.0 Flash' },
-  { id: 'deepseek/deepseek-chat-v3-0324:free', label: 'DeepSeek V3 (Free)' },
-  { id: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Llama 3.3 70B (Free)' },
-]
+const AGENT_ICONS = {
+  sparkles: Sparkles,
+  code: Code2,
+  brain: Brain,
+  'graduation-cap': GraduationCap,
+  'pen-tool': PenTool,
+}
 
 const STARTER_PROMPTS = [
   {
@@ -91,7 +97,7 @@ function loadConversations() {
         .map((item) => ({
           id: item.id,
           title: typeof item.title === 'string' && item.title.trim() ? item.title : 'New Chat',
-          model: typeof item.model === 'string' && item.model.trim() ? item.model : DEFAULT_MODEL,
+          model: getValidModelId(item.model),
           updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : Date.now(),
           messages: item.messages
             .filter((msg) => msg && typeof msg.role === 'string')
@@ -125,11 +131,16 @@ function loadSettings() {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY)
     if (!raw) {
       return {
+        agentId: DEFAULT_AGENT_ID,
         systemPrompt: DEFAULT_SYSTEM_PROMPT,
         temperature: DEFAULT_TEMPERATURE,
       }
     }
     const parsed = JSON.parse(raw)
+    const agentId =
+      parsed?.agentId === 'custom' || getAgentById(parsed?.agentId)
+        ? parsed.agentId
+        : DEFAULT_AGENT_ID
     const systemPrompt =
       typeof parsed?.systemPrompt === 'string'
         ? parsed.systemPrompt
@@ -138,9 +149,10 @@ function loadSettings() {
     const temperature = Number.isFinite(temp)
       ? Math.min(1.5, Math.max(0, temp))
       : DEFAULT_TEMPERATURE
-    return { systemPrompt, temperature }
+    return { agentId, systemPrompt, temperature }
   } catch {
     return {
+      agentId: DEFAULT_AGENT_ID,
       systemPrompt: DEFAULT_SYSTEM_PROMPT,
       temperature: DEFAULT_TEMPERATURE,
     }
@@ -379,6 +391,27 @@ export default function App() {
       ...patch,
     }))
   }, [])
+
+  const handleSelectAgent = useCallback(
+    (agent) => {
+      if (!agent) return
+      setSettings({
+        agentId: agent.id,
+        systemPrompt: agent.systemPrompt,
+        temperature: agent.temperature,
+      })
+      const nextModel = getValidModelId(agent.model)
+      setModel(nextModel)
+      if (activeChatId) {
+        setConversations((prev) =>
+          prev.map((chat) =>
+            chat.id === activeChatId ? { ...chat, model: nextModel } : chat,
+          ),
+        )
+      }
+    },
+    [activeChatId],
+  )
 
   const handleClearAllChats = useCallback(() => {
     abortControllerRef.current?.abort()
@@ -676,6 +709,7 @@ export default function App() {
 
   const statusMeta = getStatusMeta(health)
   const canSend = input.trim().length > 0 && !isStreaming
+  const activeAgent = getAgentById(settings.agentId)
 
   return (
     <div className="relative flex h-[100svh] overflow-hidden bg-[#050505] text-zinc-100">
@@ -762,12 +796,24 @@ export default function App() {
                 value={model}
                 onChange={(e) => handleModelChange(e.target.value)}
                 disabled={isStreaming}
-                className="h-8 max-w-[140px] cursor-pointer appearance-none rounded-lg border border-white/[0.1] bg-[#111111] pr-7 pl-2.5 text-xs font-medium text-zinc-200 transition outline-none hover:border-red-500/40 focus:border-red-500/60 disabled:cursor-not-allowed disabled:opacity-50 sm:max-w-[200px]"
+                className="h-8 max-w-[148px] cursor-pointer appearance-none rounded-lg border border-white/[0.1] bg-[#111111] pr-7 pl-2.5 text-xs font-medium text-zinc-200 transition outline-none hover:border-red-500/40 focus:border-red-500/60 disabled:cursor-not-allowed disabled:opacity-50 sm:max-w-[240px]"
               >
-                {MODELS.map((m) => (
-                  <option key={m.id} value={m.id} className="bg-[#0e0e0e] text-zinc-100">
-                    {m.label}
-                  </option>
+                {MODEL_GROUPS.map((group) => (
+                  <optgroup
+                    key={group.label}
+                    label={group.label}
+                    className="bg-[#0b0b0b] text-zinc-400"
+                  >
+                    {group.models.map((m) => (
+                      <option
+                        key={m.id}
+                        value={m.id}
+                        className="bg-[#0e0e0e] text-zinc-100"
+                      >
+                        {m.label}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
               <ChevronDown className="pointer-events-none absolute top-1/2 right-2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
@@ -814,11 +860,48 @@ export default function App() {
                   Welcome to <span className="text-red-500">ONE7 AI</span>
                 </h1>
                 <p className="mt-2 max-w-md text-sm leading-relaxed text-zinc-400">
-                  Fast, cinematic streaming chat powered by OpenRouter. Ask anything or
-                  pick a prompt below to ignite a conversation.
+                  Fast, cinematic streaming chat powered by OpenRouter. Pick an agent
+                  mode or launch a starter prompt below.
                 </p>
 
-                <div className="mt-8 grid w-full gap-3 sm:grid-cols-3">
+                {/* AI Agent Presets */}
+                <div className="mt-6 flex w-full flex-wrap items-center justify-center gap-2">
+                  {AGENTS.map((agent) => {
+                    const Icon = AGENT_ICONS[agent.icon] || Sparkles
+                    const isActive = settings.agentId === agent.id
+                    return (
+                      <button
+                        key={agent.id}
+                        type="button"
+                        onClick={() => handleSelectAgent(agent)}
+                        title={`${agent.tagline} · temp ${agent.temperature.toFixed(1)}`}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition active:scale-[0.97] ${
+                          isActive
+                            ? 'border-red-500/55 bg-red-600/20 text-white shadow-[0_0_22px_-6px_rgba(220,38,38,0.7)]'
+                            : 'border-white/[0.1] bg-[#0b0b0b]/85 text-zinc-300 hover:border-red-500/40 hover:bg-red-950/25 hover:text-white'
+                        }`}
+                      >
+                        <Icon
+                          className={`h-3.5 w-3.5 ${
+                            isActive ? 'text-red-400' : 'text-zinc-400'
+                          }`}
+                        />
+                        <span>{agent.name}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+
+                {activeAgent && (
+                  <p className="mt-2.5 text-[11px] text-zinc-500">
+                    <span className="font-medium text-red-400/90">
+                      {activeAgent.name}
+                    </span>{' '}
+                    · {activeAgent.tagline} · temp {settings.temperature.toFixed(1)}
+                  </p>
+                )}
+
+                <div className="mt-6 grid w-full gap-3 sm:grid-cols-3">
                   {STARTER_PROMPTS.map((item) => {
                     const Icon = item.icon
                     return (
@@ -976,11 +1059,17 @@ export default function App() {
               )}
             </div>
 
-            <div className="mt-2 flex items-center justify-between px-1 text-[11px] text-zinc-500">
-              <span className="truncate font-mono text-[10px] text-zinc-500/90">
-                {model}
-              </span>
-              <span>Enter to send · Shift+Enter for new line</span>
+            <div className="mt-2 flex items-center justify-between gap-3 px-1 text-[11px] text-zinc-500">
+              <div className="flex min-w-0 items-center gap-2 truncate">
+                <span className="shrink-0 font-medium text-red-400/85">
+                  {activeAgent ? activeAgent.name : 'Custom Agent'}
+                </span>
+                <span className="text-zinc-700">·</span>
+                <span className="truncate font-mono text-[10px] text-zinc-500/90">
+                  {model}
+                </span>
+              </div>
+              <span className="shrink-0">Enter to send · Shift+Enter for new line</span>
             </div>
           </form>
         </footer>
@@ -993,6 +1082,7 @@ export default function App() {
         conversationCount={conversations.filter((c) => c.messages.length > 0).length}
         onClose={() => setSettingsOpen(false)}
         onUpdateSettings={handleUpdateSettings}
+        onSelectAgent={handleSelectAgent}
         onClearAllChats={handleClearAllChats}
       />
     </div>
