@@ -315,10 +315,10 @@ export default function SettingsModal({
                     />
                     <div>
                       <p className="text-sm font-semibold tracking-tight text-white">
-                        Sanjay Suriya E
+                        SANJAY SURIYA E
                       </p>
                       <p className="mt-0.5 text-xs text-white/60">
-                        Creator &amp; Developer · B.E. CSE
+                        Creator &amp; Developer
                       </p>
                     </div>
                   </div>
