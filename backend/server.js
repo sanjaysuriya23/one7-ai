@@ -5,8 +5,12 @@ import OpenAI from "openai";
 
 const app = express();
 const PORT = Number(process.env.PORT) || 5000;
+const FALLBACK_MODEL = "openrouter/free";
+const MAX_HISTORY_MESSAGES = 20;
 const SYSTEM_PROMPT =
   "You are ONE7 AI, a concise, capable, and helpful AI assistant. Respond clearly using clean Markdown when appropriate.";
+const RATE_LIMIT_ERROR_MESSAGE =
+  "This free model is currently rate-limited (per-minute or daily cap). Please wait a moment and try again, or switch to another free model from the dropdown.";
 
 app.use(cors());
 app.use(express.json({ limit: "2mb" }));
@@ -31,6 +35,33 @@ function getOpenRouterClient() {
   return cachedClient;
 }
 
+function formatIstDateTime(date = new Date()) {
+  const formatted = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Kolkata",
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(date);
+
+  return `${formatted.replace(" at ", ", ")} IST`;
+}
+
+function isRetryableProviderError(error) {
+  const status = Number(error?.status ?? error?.code ?? error?.error?.code);
+  if (status === 429 || (status >= 500 && status < 600)) {
+    return true;
+  }
+
+  const message = String(error?.message || error?.error?.message || "");
+  return /\b429\b|rate.?limit|provider returned error|temporarily unavailable|overloaded/i.test(
+    message
+  );
+}
+
 app.get("/api/health", (_req, res) => {
   res.json({
     status: "ok",
@@ -53,11 +84,13 @@ app.post("/api/chat", async (req, res) => {
     });
   }
 
-  const selectedModel = model || process.env.DEFAULT_MODEL || "openrouter/free";
-  const resolvedSystemPrompt =
+  const selectedModel = model || process.env.DEFAULT_MODEL || FALLBACK_MODEL;
+  const customPrompt =
     typeof systemPrompt === "string" && systemPrompt.trim()
       ? systemPrompt.trim()
       : SYSTEM_PROMPT;
+  const fullSystemPrompt = `Current date and time: ${formatIstDateTime()}\n\n${customPrompt}`;
+
   const numericTemperature =
     typeof temperature === "number"
       ? temperature
@@ -68,12 +101,18 @@ app.post("/api/chat", async (req, res) => {
     ? Math.min(2, Math.max(0, numericTemperature))
     : 0.7;
 
+  // Keep only the last 20 non-system messages so free-tier prompts stay fast
+  const recentMessages = messages
+    .filter((msg) => msg && msg.role !== "system")
+    .slice(-MAX_HISTORY_MESSAGES);
+
   const upstreamMessages = [
-    { role: "system", content: resolvedSystemPrompt },
-    ...messages.filter((msg) => msg && msg.role !== "system"),
+    { role: "system", content: fullSystemPrompt },
+    ...recentMessages,
   ];
 
   const controller = new AbortController();
+  let tokensSent = false;
 
   res.once("close", () => {
     if (!res.writableEnded) {
@@ -81,10 +120,18 @@ app.post("/api/chat", async (req, res) => {
     }
   });
 
-  try {
+  const openSseStream = () => {
+    if (res.headersSent) return;
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders?.();
+  };
+
+  const streamModel = async (targetModel, fallbackFrom = null) => {
     const stream = await client.chat.completions.create(
       {
-        model: selectedModel,
+        model: targetModel,
         messages: upstreamMessages,
         temperature: resolvedTemperature,
         stream: true,
@@ -92,35 +139,65 @@ app.post("/api/chat", async (req, res) => {
       { signal: controller.signal }
     );
 
-    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-    res.setHeader("Cache-Control", "no-cache, no-transform");
-    res.setHeader("Connection", "keep-alive");
-    res.flushHeaders?.();
+    let metaSent = false;
 
     for await (const chunk of stream) {
       if (controller.signal.aborted || res.writableEnded) {
         break;
       }
 
+      if (chunk?.error) {
+        const streamErr = new Error(
+          chunk.error.message || "Provider returned error"
+        );
+        streamErr.status = chunk.error.code;
+        throw streamErr;
+      }
+
       const content = chunk.choices?.[0]?.delta?.content;
       if (content) {
+        if (!res.headersSent) {
+          openSseStream();
+        }
+        if (fallbackFrom && !metaSent) {
+          res.write(
+            `data: ${JSON.stringify({
+              meta: { fallbackFrom, modelUsed: targetModel },
+            })}\n\n`
+          );
+          metaSent = true;
+        }
         res.write(`data: ${JSON.stringify({ content })}\n\n`);
+        tokensSent = true;
       }
     }
 
     if (!controller.signal.aborted && !res.writableEnded) {
+      if (!res.headersSent) {
+        openSseStream();
+      }
+      if (fallbackFrom && !metaSent) {
+        res.write(
+          `data: ${JSON.stringify({
+            meta: { fallbackFrom, modelUsed: targetModel },
+          })}\n\n`
+        );
+      }
       res.write("data: [DONE]\n\n");
       res.end();
     }
-  } catch (error) {
-    if (controller.signal.aborted || error?.name === "AbortError") {
-      return;
-    }
+  };
 
-    const message = error?.message || "Failed to stream response from OpenRouter.";
+  const sendErrorResponse = (error) => {
+    const retryable = isRetryableProviderError(error);
+    const message = retryable
+      ? RATE_LIMIT_ERROR_MESSAGE
+      : error?.message || "Failed to stream response from OpenRouter.";
+
     if (!res.headersSent) {
-      const status =
-        Number.isInteger(error?.status) && error.status >= 400 && error.status < 600
+      const status = retryable
+        ? 429
+        : Number.isInteger(error?.status) && error.status >= 400 && error.status < 600
           ? error.status
           : 500;
       return res.status(status).json({ error: message });
@@ -130,6 +207,36 @@ app.post("/api/chat", async (req, res) => {
       res.write(`data: ${JSON.stringify({ error: message })}\n\n`);
       res.end();
     }
+  };
+
+  try {
+    await streamModel(selectedModel);
+  } catch (error) {
+    if (controller.signal.aborted || error?.name === "AbortError") {
+      return;
+    }
+
+    if (
+      !tokensSent &&
+      selectedModel !== FALLBACK_MODEL &&
+      isRetryableProviderError(error)
+    ) {
+      console.warn(
+        `[ONE7 AI] ${selectedModel} failed (${error?.message || "provider error"}); falling back to ${FALLBACK_MODEL}`
+      );
+
+      try {
+        await streamModel(FALLBACK_MODEL, selectedModel);
+        return;
+      } catch (fallbackError) {
+        if (controller.signal.aborted || fallbackError?.name === "AbortError") {
+          return;
+        }
+        return sendErrorResponse(fallbackError);
+      }
+    }
+
+    return sendErrorResponse(error);
   }
 });
 
