@@ -1359,6 +1359,15 @@ export default function App() {
         )
       }
 
+      if (
+        data?.type === 'document' &&
+        (typeof data.text !== 'string' || !data.text.trim())
+      ) {
+        throw new Error(
+          'No readable text found in this file. Try uploading a screenshot instead.',
+        )
+      }
+
       const item = {
         id: createId(),
         type: data.type,
@@ -1456,6 +1465,8 @@ export default function App() {
             size: item.size,
             mimeType: item.mimeType,
             dataUrl: item.type === 'image' ? item.dataUrl : undefined,
+            // Keep extracted document text in live React state for follow-up turns (stripped in localStorage serializer)
+            text: item.type === 'document' ? item.text : undefined,
             charCount: item.charCount,
           }))
         : undefined
@@ -1532,6 +1543,25 @@ export default function App() {
         { role: 'user', content },
       ]
 
+      // Gather all unique document text uploaded across the active chat so follow-up turns keep full context
+      const documentContext = []
+      const seenDocKeys = new Set()
+      const addDocToContext = (att) => {
+        if (!att || att.type !== 'document' || typeof att.text !== 'string' || !att.text.trim()) {
+          return
+        }
+        const docKey = `${att.name}:${att.text.length}:${att.text.slice(0, 80)}`
+        if (seenDocKeys.has(docKey)) return
+        seenDocKeys.add(docKey)
+        documentContext.push({ name: att.name, text: att.text })
+      }
+      for (const priorMsg of priorMessages) {
+        if (Array.isArray(priorMsg?.attachments)) {
+          for (const att of priorMsg.attachments) addDocToContext(att)
+        }
+      }
+      for (const att of activeAttachments) addDocToContext(att)
+
       shouldAutoScrollRef.current = true
       setActiveChatId(targetChatId)
       setConversations((prev) => {
@@ -1603,6 +1633,7 @@ export default function App() {
             systemPrompt: settings.systemPrompt.trim() || DEFAULT_SYSTEM_PROMPT,
             temperature: settings.temperature,
             nickname: sanitizeNickname(nickname),
+            ...(documentContext.length > 0 ? { documentContext } : {}),
             ...(hasAttachments
               ? {
                   attachments: activeAttachments.map((item) => ({
@@ -2382,6 +2413,16 @@ export default function App() {
                 >
                   <Square className="h-3.5 w-3.5 fill-current" />
                   <span className="hidden sm:inline">Stop</span>
+                </button>
+              ) : uploadingFileName ? (
+                <button
+                  type="button"
+                  disabled
+                  title="Reading file…"
+                  aria-label="Reading file, send disabled"
+                  className="flex h-9 w-9 shrink-0 cursor-not-allowed items-center justify-center rounded-xl bg-white/30 text-black/70"
+                >
+                  <ArrowUp className="h-4 w-4 stroke-[2.25]" />
                 </button>
               ) : canSend ? (
                 <button

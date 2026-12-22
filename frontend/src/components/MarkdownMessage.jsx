@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
+import rehypeKatex from 'rehype-katex'
 import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
 import SyntaxHighlighter from 'react-syntax-highlighter/dist/esm/prism-light'
 import bash from 'react-syntax-highlighter/dist/esm/languages/prism/bash'
 import c from 'react-syntax-highlighter/dist/esm/languages/prism/c'
@@ -306,7 +308,56 @@ const markdownComponents = {
   },
 }
 
-const remarkPlugins = [remarkGfm]
+const remarkPlugins = [remarkGfm, remarkMath]
+const rehypePlugins = [[rehypeKatex, { strict: false, throwOnError: false }]]
+
+function convertMathInTextSegment(segment) {
+  if (!segment) return segment
+
+  // Convert display math \[ ... \] -> \n$$\n...\n$$\n
+  let out = segment.replace(/\\\[([\s\S]*?)\\\]/g, (_match, inner) => {
+    const trimmed = inner.trim()
+    return trimmed ? `\n$$\n${trimmed}\n$$\n` : ''
+  })
+
+  // Convert inline math \( ... \) -> $...$
+  out = out.replace(/\\\(([\s\S]*?)\\\)/g, (_match, inner) => {
+    const trimmed = inner.trim()
+    return trimmed ? `$${trimmed}$` : ''
+  })
+
+  // Ensure mid-sentence single-line $$...$$ renders cleanly as inline math
+  out = out
+    .split('\n')
+    .map((line) => {
+      if (!line.includes('$$')) return line
+      const trimmedLine = line.trim()
+      // Leave standalone display-math lines untouched
+      if (trimmedLine === '$$' || /^\$\$[^$]+\$\$$/.test(trimmedLine)) {
+        return line
+      }
+      return line.replace(/\$\$([^$\n]+?)\$\$/g, (_m, expr) => {
+        const cleanExpr = expr.trim()
+        return cleanExpr ? `$${cleanExpr}$` : ''
+      })
+    })
+    .join('\n')
+
+  return out
+}
+
+function normalizeMathDelimiters(text) {
+  if (!text || (!text.includes('\\[') && !text.includes('\\(') && !text.includes('$$'))) {
+    return text
+  }
+
+  // Split out fenced code blocks (``` or ~~~) and inline code spans so they are never modified
+  const codePattern = /(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`)/g
+  return text
+    .split(codePattern)
+    .map((part, idx) => (idx % 2 === 1 ? part : convertMathInTextSegment(part)))
+    .join('')
+}
 
 function stripToolCalls(text, streaming) {
   if (!text) return ''
@@ -318,13 +369,14 @@ function stripToolCalls(text, streaming) {
 }
 
 export default function MarkdownMessage({ content, streaming }) {
-  const sanitizedContent = stripToolCalls(content, streaming)
+  const sanitizedContent = normalizeMathDelimiters(stripToolCalls(content, streaming))
 
   return (
     <div className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-[15px] leading-[1.7] text-white/88">
       {sanitizedContent ? (
         <ReactMarkdown
           remarkPlugins={remarkPlugins}
+          rehypePlugins={rehypePlugins}
           components={markdownComponents}
         >
           {sanitizedContent}

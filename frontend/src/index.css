@@ -42,6 +42,25 @@
   background: var(--gradient-signature);
 }
 
+/* KaTeX math rendering tuned for pure B&W dark theme */
+.katex {
+  color: #ffffff;
+  font-size: 1.02em;
+}
+
+.katex-display {
+  margin: 0.9rem 0;
+  padding: 0.35rem 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+
+.katex-display > .katex {
+  max-width: 100%;
+}
+
 /* Minimal monochrome scrollbars */
 ::-webkit-scrollbar {
   width: 6px;

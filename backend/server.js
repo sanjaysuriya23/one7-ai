@@ -18,6 +18,11 @@ const MAX_HISTORY_MESSAGES = 20;
 const MAX_AUDIO_BYTES = 15 * 1024 * 1024; // 15 MB
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 const MAX_EXTRACTED_DOC_CHARS = 45000;
+const MAX_GROQ_DOC_CHARS = 24000;
+const STUDY_DOC_INSTRUCTION =
+  "The user has attached personal study/reference material. When the user uploads a question bank or study document and asks for answers without specifying a question number, immediately start answering Question 1 (or the first few questions) clearly instead of refusing or stalling with clarifying questions.";
+const REFUSAL_EXACT_TEXT = "i'm sorry, but i can't help with that.";
+const REFUSAL_CHECK_MAX_LEN = 90;
 const GROQ_WHISPER_MODEL = "whisper-large-v3";
 const GROQ_WHISPER_FALLBACK_MODEL = "whisper-large-v3-turbo";
 const WHISPER_PROMPT =
@@ -321,10 +326,15 @@ function classifyError(error) {
     /timeout|timed out/i.test(lower);
 
   const isEmpty = error?.code === "EMPTY_COMPLETION";
+  const isRefusal = error?.code === "FALSE_POSITIVE_REFUSAL";
+  const isPayloadTooLarge =
+    status === 413 || /request too large|payload too large|tokens per minute/i.test(lower);
 
   if (
     isTimeout ||
     isEmpty ||
+    isRefusal ||
+    isPayloadTooLarge ||
     status === 404 ||
     status === 408 ||
     (status >= 500 && status < 600) ||
@@ -634,8 +644,13 @@ app.post(
 
     try {
       let extractedText = "";
+      const hasPdfMagic =
+        file.buffer.length >= 5 &&
+        file.buffer.subarray(0, 5).toString("ascii") === "%PDF-";
+      const isPdf =
+        ext === ".pdf" || rawMime === "application/pdf" || hasPdfMagic;
 
-      if (ext === ".pdf" || rawMime === "application/pdf") {
+      if (isPdf) {
         const parser = new PDFParse({ data: file.buffer });
         try {
           const parsed = await parser.getText();
@@ -664,10 +679,9 @@ app.post(
 
       if (!cleaned) {
         return res.status(422).json({
-          error:
-            ext === ".pdf"
-              ? "No readable text found in this PDF. It may be scanned or image-only."
-              : "This file appears to be empty.",
+          error: isPdf
+            ? "No readable text found in this PDF (it may be scanned images). Try uploading a screenshot of the question instead."
+            : "This file appears to be empty.",
         });
       }
 
@@ -696,8 +710,15 @@ app.post(
 );
 
 app.post("/api/chat", async (req, res) => {
-  const { messages, model, systemPrompt, temperature, nickname, attachments } =
-    req.body ?? {};
+  const {
+    messages,
+    model,
+    systemPrompt,
+    temperature,
+    nickname,
+    attachments,
+    documentContext,
+  } = req.body ?? {};
 
   if (!Array.isArray(messages) || messages.length === 0) {
     return res.status(400).json({
@@ -719,13 +740,33 @@ app.post("/api/chat", async (req, res) => {
       ? lastMessageRaw.attachments
       : [];
 
-  const docAttachments = rawAttachments.filter(
-    (att) =>
-      att &&
-      att.type === "document" &&
-      typeof att.text === "string" &&
-      att.text.trim().length > 0
-  );
+  // Collect all unique uploaded study documents across active chat turns
+  const activeDocs = [];
+  const seenDocKeys = new Set();
+  const pushDoc = (doc) => {
+    if (!doc || typeof doc.text !== "string" || !doc.text.trim()) return;
+    if (doc.type && doc.type !== "document") return;
+    const safeName =
+      String(doc.name || "attachment").replace(/["\r\n]/g, "").trim().slice(0, 120) ||
+      "attachment";
+    const dedupeKey = `${safeName}:${doc.text.length}:${doc.text.slice(0, 80)}`;
+    if (seenDocKeys.has(dedupeKey)) return;
+    seenDocKeys.add(dedupeKey);
+    activeDocs.push({ name: safeName, text: doc.text });
+  };
+
+  if (Array.isArray(documentContext)) {
+    for (const doc of documentContext) pushDoc(doc);
+  }
+  for (const msg of rawRecent) {
+    if (Array.isArray(msg?.attachments)) {
+      for (const att of msg.attachments) pushDoc(att);
+    }
+  }
+  for (const att of rawAttachments) pushDoc(att);
+
+  const hasDocuments = activeDocs.length > 0;
+
   const imgAttachments = rawAttachments.filter(
     (att) =>
       att &&
@@ -760,7 +801,8 @@ app.post("/api/chat", async (req, res) => {
   const nicknameInstruction = cleanNickname
     ? `\n\nThe user's nickname is "${cleanNickname}". Address the user naturally using their nickname "${cleanNickname}" in your response (once naturally, without repeating it awkwardly).`
     : "";
-  const fullSystemPrompt = `Current date and time: ${formatIstDateTime()}\n\n${NO_TOOL_CALL_INSTRUCTION}${nicknameInstruction}\n\n${customPrompt}`;
+  const studyInstruction = hasDocuments ? `\n\n${STUDY_DOC_INSTRUCTION}` : "";
+  const fullSystemPrompt = `Current date and time: ${formatIstDateTime()}\n\n${NO_TOOL_CALL_INSTRUCTION}${nicknameInstruction}${studyInstruction}\n\n${customPrompt}`;
 
   const numericTemperature =
     typeof temperature === "number"
@@ -772,51 +814,95 @@ app.post("/api/chat", async (req, res) => {
     ? Math.min(2, Math.max(0, numericTemperature))
     : 0.7;
 
-  const recentMessages = rawRecent.map((msg, idx) => {
-    const baseRole = msg.role === "assistant" ? "assistant" : "user";
-    const baseContent = typeof msg.content === "string" ? msg.content : "";
+  const buildUpstreamMessages = (maxDocCharsBudget) => {
+    const injectedDocKeys = new Set();
+    let remainingDocChars = maxDocCharsBudget;
 
-    if (idx !== rawRecent.length - 1 || baseRole !== "user") {
-      return { role: baseRole, content: baseContent };
+    const formatDocsBlock = (docs) => {
+      const blocks = [];
+      for (const doc of docs) {
+        if (remainingDocChars <= 0) break;
+        const safeName =
+          String(doc.name || "attachment").replace(/["\r\n]/g, "").trim().slice(0, 120) ||
+          "attachment";
+        const key = `${safeName}:${doc.text.length}:${doc.text.slice(0, 80)}`;
+        if (injectedDocKeys.has(key)) continue;
+        injectedDocKeys.add(key);
+
+        const sliceLen = Math.min(doc.text.length, remainingDocChars);
+        let snippet = doc.text.slice(0, sliceLen);
+        if (sliceLen < doc.text.length) {
+          snippet = `${snippet.trimEnd()}\n\n[Note: Excerpt trimmed for context limit.]`;
+        }
+        remainingDocChars -= sliceLen;
+        blocks.push(`Attached file "${safeName}":\n---\n${snippet}\n---`);
+      }
+      if (blocks.length === 0) return "";
+      return `User-uploaded personal study/reference material:\n\n${blocks.join("\n\n")}`;
+    };
+
+    const messagesList = rawRecent.map((msg, idx) => {
+      const baseRole = msg.role === "assistant" ? "assistant" : "user";
+      const baseContent = typeof msg.content === "string" ? msg.content : "";
+      const isLast = idx === rawRecent.length - 1;
+
+      if (baseRole !== "user") {
+        return { role: baseRole, content: baseContent };
+      }
+
+      const turnDocs = Array.isArray(msg?.attachments)
+        ? msg.attachments.filter(
+            (att) =>
+              att &&
+              att.type === "document" &&
+              typeof att.text === "string" &&
+              att.text.trim().length > 0
+          )
+        : [];
+      const docBlock = turnDocs.length > 0 ? formatDocsBlock(turnDocs) : "";
+
+      let textContent = baseContent.trim();
+      if (docBlock) {
+        textContent = textContent
+          ? `${docBlock}\n\nUser request:\n${textContent}`
+          : `${docBlock}\n\nUser request:\nAnalyze this file and summarize the key points.`;
+      }
+
+      if (isLast && hasImages) {
+        const promptText =
+          textContent || "Analyze this image and describe the key details clearly.";
+        return {
+          role: "user",
+          content: [
+            { type: "text", text: promptText },
+            ...imgAttachments.slice(0, 4).map((img) => ({
+              type: "image_url",
+              image_url: { url: img.dataUrl },
+            })),
+          ],
+        };
+      }
+
+      return { role: "user", content: textContent };
+    });
+
+    // Ensure any document passed via documentContext (or dropped by message slicing) is still included
+    const remainingDocs = activeDocs.filter((doc) => {
+      const key = `${doc.name}:${doc.text.length}:${doc.text.slice(0, 80)}`;
+      return !injectedDocKeys.has(key);
+    });
+    if (remainingDocs.length > 0) {
+      const fallbackDocBlock = formatDocsBlock(remainingDocs);
+      if (fallbackDocBlock) {
+        messagesList.unshift({
+          role: "user",
+          content: fallbackDocBlock,
+        });
+      }
     }
 
-    // Inject extracted document contents cleanly into the latest user message
-    let textContent = baseContent.trim();
-    if (docAttachments.length > 0) {
-      const docBlocks = docAttachments
-        .map((doc) => {
-          const safeDocName = String(doc.name || "attachment").replace(/["\r\n]/g, "").slice(0, 120);
-          const safeText = doc.text.slice(0, MAX_EXTRACTED_DOC_CHARS);
-          return `Attached file "${safeDocName}":\n---\n${safeText}\n---`;
-        })
-        .join("\n\n");
-      textContent = textContent
-        ? `${docBlocks}\n\nUser request:\n${textContent}`
-        : `${docBlocks}\n\nUser request:\nAnalyze this file and summarize the key points.`;
-    }
-
-    if (hasImages) {
-      const promptText =
-        textContent || "Analyze this image and describe the key details clearly.";
-      return {
-        role: "user",
-        content: [
-          { type: "text", text: promptText },
-          ...imgAttachments.slice(0, 4).map((img) => ({
-            type: "image_url",
-            image_url: { url: img.dataUrl },
-          })),
-        ],
-      };
-    }
-
-    return { role: "user", content: textContent };
-  });
-
-  const upstreamMessages = [
-    { role: "system", content: fullSystemPrompt },
-    ...recentMessages,
-  ];
+    return [{ role: "system", content: fullSystemPrompt }, ...messagesList];
+  };
 
   const controller = new AbortController();
   let tokensSent = false;
@@ -870,9 +956,11 @@ app.post("/api/chat", async (req, res) => {
         target.provider === "groq" &&
         target.upstreamModel === "qwen/qwen3.8-27b" &&
         hasImages;
+      const docCharBudget =
+        target.provider === "groq" ? MAX_GROQ_DOC_CHARS : MAX_EXTRACTED_DOC_CHARS;
       const requestBody = {
         model: target.upstreamModel,
-        messages: upstreamMessages,
+        messages: buildUpstreamMessages(docCharBudget),
         temperature: resolvedTemperature,
         stream: true,
       };
@@ -903,6 +991,31 @@ app.post("/api/chat", async (req, res) => {
         }
       }
 
+      const guardRefusal = isGroqGptOss && hasDocuments;
+      let refusalBuffer = "";
+      let refusalBufferFlushed = !guardRefusal;
+
+      const writeContentChunk = (textChunk) => {
+        if (!res.headersSent) {
+          openSseStream();
+        }
+        if (fallbackFrom && !metaSent) {
+          res.write(
+            `data: ${JSON.stringify({
+              meta: {
+                fallbackFrom,
+                modelUsed: target.fullId,
+                provider: target.provider,
+              },
+            })}\n\n`
+          );
+          metaSent = true;
+        }
+        res.write(`data: ${JSON.stringify({ content: textChunk })}\n\n`);
+        emittedContentChars += textChunk.length;
+        tokensSent = true;
+      };
+
       for await (const chunk of stream) {
         if (controller.signal.aborted || res.writableEnded) {
           break;
@@ -920,29 +1033,49 @@ app.post("/api/chat", async (req, res) => {
         const content = chunk.choices?.[0]?.delta?.content;
         if (typeof content === "string" && content.length > 0) {
           clearTimeout(firstTokenTimer);
-          if (!res.headersSent) {
-            openSseStream();
+          if (!refusalBufferFlushed) {
+            refusalBuffer += content;
+            const normalizedBuf = refusalBuffer
+              .trimStart()
+              .toLowerCase()
+              .replaceAll("\u2019", "'");
+            const stillMatchesPrefix =
+              REFUSAL_EXACT_TEXT.startsWith(normalizedBuf) ||
+              normalizedBuf === REFUSAL_EXACT_TEXT;
+            if (!stillMatchesPrefix || refusalBuffer.length >= REFUSAL_CHECK_MAX_LEN) {
+              refusalBufferFlushed = true;
+              writeContentChunk(refusalBuffer);
+              refusalBuffer = "";
+            }
+          } else {
+            writeContentChunk(content);
           }
-          if (fallbackFrom && !metaSent) {
-            res.write(
-              `data: ${JSON.stringify({
-                meta: {
-                  fallbackFrom,
-                  modelUsed: target.fullId,
-                  provider: target.provider,
-                },
-              })}\n\n`
-            );
-            metaSent = true;
-          }
-          res.write(`data: ${JSON.stringify({ content })}\n\n`);
-          emittedContentChars += content.length;
-          tokensSent = true;
         }
       }
 
       if (controller.signal.aborted || res.writableEnded) {
         return;
+      }
+
+      // Catch canned false-positive refusal on uploaded study material before emitting anything
+      if (!refusalBufferFlushed && refusalBuffer) {
+        const normalizedFinal = refusalBuffer
+          .trim()
+          .toLowerCase()
+          .replaceAll("\u2019", "'");
+        if (normalizedFinal === REFUSAL_EXACT_TEXT) {
+          console.warn(
+            `[ONE7 AI] Caught false-positive refusal on ${target.fullId} with study document — failing over`
+          );
+          const refusalErr = new Error(
+            "Model produced a false-positive refusal on uploaded study material."
+          );
+          refusalErr.code = "FALSE_POSITIVE_REFUSAL";
+          refusalErr.status = 503;
+          throw refusalErr;
+        }
+        writeContentChunk(refusalBuffer);
+        refusalBuffer = "";
       }
 
       // Never silently finish with zero visible content characters!
