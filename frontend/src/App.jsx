@@ -14,6 +14,7 @@ import {
   PanelLeft,
   Paperclip,
   Plus,
+  RotateCcw,
   Settings,
   Square,
   Volume2,
@@ -53,6 +54,12 @@ import {
   loadQuotaMap,
   saveQuotaMap,
 } from './lib/quota'
+import {
+  clearAllChatDocs,
+  deleteChatDocs,
+  getChatDocs,
+  saveChatDocs,
+} from './docStore'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 import {
   getAudioFileExtension,
@@ -121,17 +128,20 @@ async function compressImageIfNeeded(file) {
   })
 }
 
+const APP_BUILD = '2026.12.22-r2'
 const DEFAULT_API_BASE = import.meta.env.PROD
   ? 'https://one7-ai-api.onrender.com'
   : 'http://localhost:5000'
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE).replace(/\/+$/, '')
 const HEALTH_POLL_INTERVAL_MS = 10000
 const CLIENT_FETCH_TIMEOUT_MS = 55000
+const STREAM_STALL_TIMEOUT_MS = 22000
 const STORAGE_KEY = 'one7_ai_conversations_v1'
 const SETTINGS_STORAGE_KEY = 'one7_ai_settings_v1'
 const NICKNAME_STORAGE_KEY = 'one7_nickname'
 const DEFAULT_TEMPERATURE = 0.7
 const EMPTY_MESSAGES = []
+const EMPTY_DOCS = []
 
 function sanitizeNickname(value) {
   let out = ''
@@ -306,10 +316,13 @@ export default function App() {
 
   // File & Image upload state
   const [attachments, setAttachments] = useState([])
+  const [loadedChatDocs, setLoadedChatDocs] = useState({ chatId: null, docs: EMPTY_DOCS })
   const [uploadingFileName, setUploadingFileName] = useState('')
   const [uploadError, setUploadError] = useState('')
 
   const abortControllerRef = useRef(null)
+  const isSendingRef = useRef(false)
+  const chatDocsRef = useRef(new Map())
   const textareaRef = useRef(null)
   const fileInputRef = useRef(null)
   const messagesEndRef = useRef(null)
@@ -441,6 +454,9 @@ export default function App() {
     await supabase.auth.signOut()
     setConversations([])
     setActiveChatId(null)
+    setLoadedChatDocs({ chatId: null, docs: EMPTY_DOCS })
+    chatDocsRef.current.clear()
+    clearAllChatDocs()
     setInput('')
     try {
       localStorage.removeItem(STORAGE_KEY)
@@ -1024,13 +1040,15 @@ export default function App() {
             console.warn('[ONE7 AI] Cloud fetch failed:', error.message)
             return
           }
+          // Pause cloud overwrite while a turn is actively streaming so sync never wipes in-progress text
+          if (isSendingRef.current) return
           const normalized = sortConversations(
             data.map((chat) => ({
               ...chat,
               model: getValidModelId(chat.model),
             })),
           )
-          // Populate sidebar only — never auto-switch away from the fresh chat on cold launch
+          // Populate sidebar only — never wipe IndexedDB/in-memory docs or auto-switch away from fresh chat
           setConversations(normalized)
         })
         .finally(() => {
@@ -1042,8 +1060,10 @@ export default function App() {
     }
 
     // Signed out: restore localStorage conversations for the sidebar only (stay on fresh chat)
-    const localChats = loadConversations()
-    setConversations(localChats)
+    if (!isSendingRef.current) {
+      const localChats = loadConversations()
+      setConversations(localChats)
+    }
     if (previousUserId) {
       setActiveChatId(null)
       setModel(DEFAULT_MODEL)
@@ -1132,7 +1152,23 @@ export default function App() {
     }
   }, [nickname])
 
-  // Poll backend health
+  // Hydrate persisted IndexedDB document context asynchronously when active chat changes
+  useEffect(() => {
+    if (!activeChatId) return
+    let active = true
+    getChatDocs(activeChatId).then((docs) => {
+      if (!active) return
+      if (docs.length > 0) {
+        chatDocsRef.current.set(activeChatId, docs)
+      }
+      setLoadedChatDocs({ chatId: activeChatId, docs })
+    })
+    return () => {
+      active = false
+    }
+  }, [activeChatId])
+
+  // Poll backend health & wake Render early on mount / resume / visibilitychange
   useEffect(() => {
     let active = true
 
@@ -1154,11 +1190,30 @@ export default function App() {
       }
     }
 
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkHealth()
+      }
+    }
+
     checkHealth()
     const intervalId = setInterval(checkHealth, HEALTH_POLL_INTERVAL_MS)
+    document.addEventListener('visibilitychange', handleVisibility)
+
+    let appStateHandlePromise = null
+    if (Capacitor.isNativePlatform()) {
+      appStateHandlePromise = CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) checkHealth()
+      })
+    }
+
     return () => {
       active = false
       clearInterval(intervalId)
+      document.removeEventListener('visibilitychange', handleVisibility)
+      appStateHandlePromise
+        ?.then((handle) => handle?.remove?.())
+        .catch(() => {})
     }
   }, [])
 
@@ -1253,6 +1308,8 @@ export default function App() {
         setInput('')
       }
       setConversations((prev) => prev.filter((chat) => chat.id !== chatId))
+      chatDocsRef.current.delete(chatId)
+      deleteChatDocs(chatId)
       if (userIdRef.current) {
         deleteCloudConversation(chatId, userIdRef.current)
       }
@@ -1301,6 +1358,9 @@ export default function App() {
     abortControllerRef.current = null
     setIsStreaming(false)
     setActiveChatId(null)
+    setLoadedChatDocs({ chatId: null, docs: EMPTY_DOCS })
+    chatDocsRef.current.clear()
+    clearAllChatDocs()
     setConversations([])
     setInput('')
     if (userIdRef.current) {
@@ -1441,12 +1501,17 @@ export default function App() {
   }, [])
 
   const sendMessage = useCallback(
-    async (rawText) => {
-      const activeAttachments = attachments
+    async (rawText, options = {}) => {
+      const { retryErrorMsgId = null } = options
+      if (isSendingRef.current) return
+
+      const activeAttachments = retryErrorMsgId ? [] : attachments
       const hasAttachments = activeAttachments.length > 0
       const hasImages = activeAttachments.some((item) => item.type === 'image')
       const trimmed = String(rawText || '').trim()
       if ((!trimmed && !hasAttachments) || isStreaming || uploadingFileName) return
+
+      isSendingRef.current = true
 
       const content =
         trimmed ||
@@ -1480,15 +1545,28 @@ export default function App() {
       const existingChat = activeChatId
         ? conversations.find((c) => c.id === activeChatId)
         : null
-      const priorMessages = existingChat?.messages || []
+      const priorMessages = (existingChat?.messages || []).filter(
+        (m) => m.id !== retryErrorMsgId,
+      )
       const conversationTitle =
         existingChat?.title && existingChat.title !== 'New Chat'
           ? existingChat.title
           : buildChatTitle(content)
       const syncUserId = userIdRef.current
 
+      // Persist newly uploaded documents in IndexedDB & live ref keyed by chatId
+      const newDocs = activeAttachments.filter(
+        (item) => item.type === 'document' && typeof item.text === 'string' && item.text.trim(),
+      )
+      if (newDocs.length > 0) {
+        const merged = await saveChatDocs(targetChatId, newDocs)
+        chatDocsRef.current.set(targetChatId, merged)
+        setLoadedChatDocs({ chatId: targetChatId, docs: merged })
+      }
+
       // 5-hour rolling client-side quota check
       if (currentQuota.exhausted) {
+        isSendingRef.current = false
         const quotaMsgText = buildQuotaExhaustedMessage(
           activeModelMeta?.label || model,
           currentQuota.resetLabel,
@@ -1508,7 +1586,11 @@ export default function App() {
                       model,
                       title: conversationTitle,
                       updatedAt: now,
-                      messages: [...chat.messages, userMessage, quotaReply],
+                      messages: [
+                        ...chat.messages.filter((m) => m.id !== retryErrorMsgId),
+                        ...(retryErrorMsgId ? [] : [userMessage]),
+                        quotaReply,
+                      ],
                     }
                   : chat,
               ),
@@ -1536,18 +1618,24 @@ export default function App() {
 
       const assistantMessage = createMessage('assistant', '', { streaming: true })
 
-      const historyPayload = [
-        ...priorMessages
-          .filter((msg) => !msg.isError && msg.content)
-          .map(({ role, content: msgContent }) => ({ role, content: msgContent })),
-        { role: 'user', content },
-      ]
+      const historyPayload = retryErrorMsgId
+        ? priorMessages
+            .filter((msg) => !msg.isError && msg.content)
+            .map(({ role, content: msgContent }) => ({ role, content: msgContent }))
+        : [
+            ...priorMessages
+              .filter((msg) => !msg.isError && msg.content)
+              .map(({ role, content: msgContent }) => ({ role, content: msgContent })),
+            { role: 'user', content },
+          ]
 
-      // Gather all unique document text uploaded across the active chat so follow-up turns keep full context
+      // Always re-attach IndexedDB + in-memory + message documents so mobile follow-up turns never lose PDF context
+      const storedDocs = await getChatDocs(targetChatId)
+      const cachedRefDocs = chatDocsRef.current.get(targetChatId) || []
       const documentContext = []
       const seenDocKeys = new Set()
       const addDocToContext = (att) => {
-        if (!att || att.type !== 'document' || typeof att.text !== 'string' || !att.text.trim()) {
+        if (!att || (att.type && att.type !== 'document') || typeof att.text !== 'string' || !att.text.trim()) {
           return
         }
         const docKey = `${att.name}:${att.text.length}:${att.text.slice(0, 80)}`
@@ -1555,6 +1643,8 @@ export default function App() {
         seenDocKeys.add(docKey)
         documentContext.push({ name: att.name, text: att.text })
       }
+      for (const att of storedDocs) addDocToContext(att)
+      for (const att of cachedRefDocs) addDocToContext(att)
       for (const priorMsg of priorMessages) {
         if (Array.isArray(priorMsg?.attachments)) {
           for (const att of priorMsg.attachments) addDocToContext(att)
@@ -1574,7 +1664,11 @@ export default function App() {
                     model,
                     title: conversationTitle,
                     updatedAt: now,
-                    messages: [...chat.messages, userMessage, assistantMessage],
+                    messages: [
+                      ...chat.messages.filter((m) => m.id !== retryErrorMsgId),
+                      ...(retryErrorMsgId ? [] : [userMessage]),
+                      assistantMessage,
+                    ],
                   }
                 : chat,
             ),
@@ -1599,27 +1693,40 @@ export default function App() {
             model,
             updatedAt: now,
           }).then(() =>
-            insertCloudMessage({
-              id: userMessage.id,
-              conversationId: targetChatId,
-              role: 'user',
-              content,
-            }),
+            retryErrorMsgId
+              ? Promise.resolve()
+              : insertCloudMessage({
+                  id: userMessage.id,
+                  conversationId: targetChatId,
+                  role: 'user',
+                  content,
+                }),
           )
         : null
 
-      setInput('')
-      setAttachments([])
+      if (!retryErrorMsgId) {
+        setInput('')
+        setAttachments([])
+      }
       setUploadError('')
       setIsStreaming(true)
 
       const controller = new AbortController()
       abortControllerRef.current = controller
-      let clientTimedOut = false
-      const clientTimeoutId = setTimeout(() => {
-        clientTimedOut = true
+      let timeoutKind = null
+      let streamTimeoutId = setTimeout(() => {
+        timeoutKind = 'initial'
         controller.abort()
       }, CLIENT_FETCH_TIMEOUT_MS)
+
+      const resetStallTimer = () => {
+        clearTimeout(streamTimeoutId)
+        streamTimeoutId = setTimeout(() => {
+          timeoutKind = 'stall'
+          controller.abort()
+        }, STREAM_STALL_TIMEOUT_MS)
+      }
+
       let accumulated = ''
       let modelUsed = model
 
@@ -1649,7 +1756,7 @@ export default function App() {
           }),
           signal: controller.signal,
         })
-        clearTimeout(clientTimeoutId)
+        resetStallTimer()
 
         if (!response.ok) {
           let errData = null
@@ -1692,6 +1799,7 @@ export default function App() {
             ...msg,
             streaming: false,
             isError: true,
+            retryText: content,
             content: errorText,
           }))
           if (liveVoiceOpenRef.current) {
@@ -1760,6 +1868,7 @@ export default function App() {
         while (!doneReceived && !streamError) {
           const { value, done } = await reader.read()
           if (done) break
+          resetStallTimer()
 
           buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n')
           const parts = buffer.split('\n\n')
@@ -1780,6 +1889,7 @@ export default function App() {
             ...msg,
             streaming: false,
             isError: !accumulated,
+            retryText: content,
             error: accumulated ? streamError : undefined,
             content: accumulated || streamError,
           }))
@@ -1844,7 +1954,7 @@ export default function App() {
           }
         }
       } catch (err) {
-        if (err?.name === 'AbortError' && !clientTimedOut) {
+        if (err?.name === 'AbortError' && !timeoutKind) {
           setConversations((prev) =>
             prev.map((chat) => {
               if (chat.id !== targetChatId) return chat
@@ -1880,16 +1990,20 @@ export default function App() {
           return
         }
 
-        const errorMessage = clientTimedOut
-          ? 'The server took too long to respond (it may be waking up from sleep). Please try again in a moment.'
-          : err instanceof Error && err.message
-            ? err.message
-            : 'Unable to reach the ONE7 AI backend.'
+        const errorMessage =
+          timeoutKind === 'stall'
+            ? 'Connection stalled on mobile network. Tap Retry to continue.'
+            : timeoutKind === 'initial'
+              ? 'The server took too long to respond (it may be waking up from sleep). Tap Retry in a moment.'
+              : err instanceof Error && err.message
+                ? err.message
+                : 'Unable to reach the ONE7 AI backend.'
 
         updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
           ...msg,
           streaming: false,
           isError: !msg.content,
+          retryText: content,
           error: msg.content ? errorMessage : undefined,
           content: msg.content || errorMessage,
         }))
@@ -1898,10 +2012,11 @@ export default function App() {
           setLiveVoiceState('error')
         }
       } finally {
-        clearTimeout(clientTimeoutId)
+        clearTimeout(streamTimeoutId)
         if (abortControllerRef.current === controller) {
           abortControllerRef.current = null
         }
+        isSendingRef.current = false
         setIsStreaming(false)
       }
     },
@@ -1936,6 +2051,10 @@ export default function App() {
   }
 
   const statusMeta = getStatusMeta(health)
+  const activeChatDocs =
+    activeChatId && loadedChatDocs.chatId === activeChatId
+      ? loadedChatDocs.docs
+      : EMPTY_DOCS
   const canSend =
     (input.trim().length > 0 || attachments.length > 0) &&
     !isStreaming &&
@@ -1944,7 +2063,7 @@ export default function App() {
   const showNightPromptOnly = greeting.startsWith("What's on your mind")
 
   return (
-    <div className="relative flex h-dvh w-full max-w-full overflow-hidden bg-[#000000] text-white">
+    <div className="relative flex h-[100dvh] w-full max-w-full overflow-hidden bg-[#000000] text-white">
       {/* Collapsible left sidebar (desktop) / slide-over drawer (mobile) */}
       <ChatSidebar
         conversations={conversations}
@@ -2146,6 +2265,19 @@ export default function App() {
                         </div>
                         <div className="max-w-[88%] rounded-2xl border border-white/[0.2] bg-[#0A0A0A] px-4 py-3 text-sm leading-relaxed text-white sm:max-w-[80%]">
                           <p className="whitespace-pre-wrap break-words">{msg.content}</p>
+                          {msg.retryText && (
+                            <button
+                              type="button"
+                              disabled={isStreaming}
+                              onClick={() =>
+                                sendMessage(msg.retryText, { retryErrorMsgId: msg.id })
+                              }
+                              className="mt-2.5 inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-white px-3 text-xs font-semibold text-black transition hover:bg-white/85 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              <span>Retry</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     )
@@ -2171,11 +2303,26 @@ export default function App() {
 
                         {/* Mid-stream error notice if content was already partially streamed */}
                         {msg.error && (
-                          <div className="mt-2 flex items-start gap-2 rounded-xl border border-white/[0.2] bg-[#0A0A0A] px-3 py-2 text-xs text-white/90">
-                            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
-                            <span className="whitespace-pre-wrap break-words">
-                              {msg.error}
+                          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.2] bg-[#0A0A0A] px-3 py-2 text-xs text-white/90">
+                            <span className="flex min-w-0 items-start gap-2">
+                              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
+                              <span className="whitespace-pre-wrap break-words">
+                                {msg.error}
+                              </span>
                             </span>
+                            {msg.retryText && (
+                              <button
+                                type="button"
+                                disabled={isStreaming}
+                                onClick={() =>
+                                  sendMessage(msg.retryText, { retryErrorMsgId: msg.id })
+                                }
+                                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg bg-white px-2.5 text-[11px] font-semibold text-black transition hover:bg-white/85 active:scale-[0.97] disabled:opacity-40"
+                              >
+                                <RotateCcw className="h-3 w-3" />
+                                <span>Retry</span>
+                              </button>
+                            )}
                           </div>
                         )}
 
@@ -2272,6 +2419,22 @@ export default function App() {
                     </span>
                   </span>
                 )}
+              </div>
+            )}
+
+            {/* Active chat persisted document context indicator */}
+            {activeChatDocs.length > 0 && attachments.length === 0 && !uploadingFileName && (
+              <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                {activeChatDocs.map((doc) => (
+                  <span
+                    key={doc.id || doc.name}
+                    className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#0A0A0A] px-2.5 py-1 text-[11px] text-white/65"
+                  >
+                    <FileText className="h-3 w-3 shrink-0 text-white/75" />
+                    <span className="max-w-[200px] truncate">{doc.name}</span>
+                    <span className="shrink-0 text-white/40">active</span>
+                  </span>
+                ))}
               </div>
             )}
 
@@ -2456,6 +2619,7 @@ export default function App() {
         conversationCount={conversations.filter((c) => c.messages.length > 0).length}
         user={user}
         nickname={nickname}
+        appBuild={APP_BUILD}
         isSupabaseConfigured={isSupabaseConfigured}
         isCloudSynced={Boolean(user)}
         deleteConfirmOpenExternal={deleteConfirmOpen}

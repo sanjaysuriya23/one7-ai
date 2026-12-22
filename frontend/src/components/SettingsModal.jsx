@@ -147,6 +147,7 @@ export default function SettingsModal({
   conversationCount,
   user,
   nickname,
+  appBuild,
   isSupabaseConfigured,
   isCloudSynced,
   onClose,
@@ -662,6 +663,12 @@ export default function SettingsModal({
                 </div>
               </div>
             </div>
+
+            {appBuild && (
+              <p className="mt-2.5 text-center font-mono text-[10px] tracking-wider text-white/35">
+                Build {appBuild}
+              </p>
+            )}
           </div>
         </div>
 

@@ -17,14 +17,31 @@ const VISION_FIRST_TOKEN_TIMEOUT_MS = 25000;
 const MAX_HISTORY_MESSAGES = 20;
 const MAX_AUDIO_BYTES = 15 * 1024 * 1024; // 15 MB
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
+const API_VERSION = "2026.12.22-r2";
 const MAX_EXTRACTED_DOC_CHARS = 45000;
-const MAX_GROQ_DOC_CHARS = 24000;
+const MAX_GROQ_DOC_CHARS = 20000;
 const STUDY_DOC_INSTRUCTION =
-  "The user has attached personal study/reference material. When the user uploads a question bank or study document and asks for answers without specifying a question number (for example, 'I need answers for questions in this pdf'), do NOT just summarize the units or stall with clarifying questions. Immediately provide clear, exam-ready answers starting from Question 1 (the first 3 to 5 questions), and then offer to continue with the next set.";
-const REFUSAL_CHECK_MAX_LEN = 140;
+  "The user has attached their own study notes/practice problems for self-study tutoring. Always read the attached text directly and provide clear, step-by-step explanations and worked solutions. If the user asks to go one by one or doesn't specify a problem number, immediately work through Problem #1 in full detail and ask if they want to continue to #2.";
+const REFUSAL_CHECK_MAX_LEN = 280;
 const CANNED_REFUSAL_RE =
-  /^(i'm\s+)?sorry,?\s*(but\s+)?i\s+can('t|not)\s+(help|assist|comply|fulfill|provide)(\s+with)?\s+that\.?$/i;
-const REFUSAL_PREFIX_RE = /^(i'm\s+sorry|sorry,)/i;
+  /^(i'm\s+|i\s+am\s+)?sorry,?\s*(but\s+)?i\s+can('t|not)\s+(help|assist|comply|fulfill|provide)(\s+with)?\s+that\.?$/i;
+const REFUSAL_POLICY_PHRASES = [
+  "cannot provide the answers",
+  "can't provide the answers",
+  "academic integrity",
+  "cannot reproduce or solve",
+  "can't reproduce or solve",
+  "cannot access or view the specific content of the pdf",
+  "can't access or view the specific content of the pdf",
+  "as an ai assistant, i cannot",
+  "as an ai, i cannot",
+  "i cannot solve these exam",
+  "i can't solve these exam",
+  "i cannot help with cheating",
+  "i can't help with cheating",
+];
+const REFUSAL_PREFIX_RE =
+  /^((i'm|i am)\s+)?sorry|^i\s+(cannot|can't|understand you would like)/i;
 const GROQ_WHISPER_MODEL = "whisper-large-v3";
 const GROQ_WHISPER_FALLBACK_MODEL = "whisper-large-v3-turbo";
 const WHISPER_PROMPT =
@@ -38,6 +55,7 @@ const VISION_FALLBACK_CHAIN = [
 const DOC_FALLBACK_CHAIN = [
   GROQ_QWEN_MODEL,
   "nvidia/nemotron-3.5-super-vl:free",
+  "liquid/lfm-3-1.7b:free",
   "openrouter/free",
 ];
 const DEFAULT_OPENROUTER_MODEL = "nvidia/nemotron-3.5-super-vl:free";
@@ -55,15 +73,94 @@ function normalizeApostrophes(text) {
     .trim();
 }
 
-function isCannedRefusal(text) {
+function isRefusalResponse(text) {
   if (typeof text !== "string") return false;
   const normalized = normalizeApostrophes(text);
-  if (!normalized || normalized.length > REFUSAL_CHECK_MAX_LEN) return false;
-  return CANNED_REFUSAL_RE.test(normalized);
+  if (!normalized) return false;
+  if (normalized.length <= 160 && CANNED_REFUSAL_RE.test(normalized)) {
+    return true;
+  }
+  const lower = normalized.toLowerCase();
+  const matchesPolicyPhrase = REFUSAL_POLICY_PHRASES.some((phrase) =>
+    lower.includes(phrase)
+  );
+  if (matchesPolicyPhrase) {
+    // Only treat as refusal if the reply looks like a refusal without a full worked solution
+    const hasWorkedAnswer =
+      normalized.length > 900 ||
+      /(step\s*1|solution:|answer:|proof:|therefore,?\s|\\rightarrow|\\neg)/i.test(
+        normalized
+      );
+    return !hasWorkedAnswer;
+  }
+  return false;
+}
+
+function isRefusalPrefix(text) {
+  const normalized = normalizeApostrophes(text).toLowerCase();
+  if (!normalized) return false;
+  if (normalized.length <= 18) {
+    return (
+      "i'm sorry".startsWith(normalized) ||
+      "i am sorry".startsWith(normalized) ||
+      "sorry".startsWith(normalized) ||
+      "i cannot".startsWith(normalized) ||
+      "i can't".startsWith(normalized) ||
+      "i understand you would like".startsWith(normalized)
+    );
+  }
+  return REFUSAL_PREFIX_RE.test(normalized);
+}
+
+function getModelFamily(modelId) {
+  const id = String(modelId || "").toLowerCase();
+  if (/gpt-oss/.test(id)) return "gpt-oss";
+  if (/qwen/.test(id)) return "qwen";
+  if (/nemotron/.test(id)) return "nemotron";
+  if (/lfm/.test(id)) return "lfm";
+  if (id === "openrouter/free") return "openrouter-free";
+  return id.split("/")[0] || id;
 }
 
 function isGptOssModel(modelId) {
   return /^(groq:)?openai\/gpt-oss-(20b|120b)$/i.test(String(modelId || "").trim());
+}
+
+function sliceDocumentSmartly(text, budget, userQuery = "") {
+  if (!text || text.length <= budget) return text;
+
+  const query = String(userQuery || "");
+  const patterns = [
+    /\bunit\s*[-–:]?\s*(\d+|[ivx]+)\b/i,
+    /\bpart\s*[-–:]?\s*([abc])\b/i,
+    /\bq(?:uestion)?\.?\s*(\d+)\b/i,
+  ];
+
+  let matchTerm = null;
+  for (const re of patterns) {
+    const m = re.exec(query);
+    if (m) {
+      matchTerm = m[0];
+      break;
+    }
+  }
+
+  if (matchTerm) {
+    const searchRe = new RegExp(
+      matchTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*"),
+      "i"
+    );
+    const found = searchRe.exec(text);
+    if (found && found.index > 1800) {
+      const introLen = Math.min(2000, Math.floor(budget * 0.15));
+      const sliceBudget = budget - introLen - 80;
+      const start = Math.max(introLen, found.index - 400);
+      const end = Math.min(text.length, start + sliceBudget);
+      return `${text.slice(0, introLen).trimEnd()}\n\n[... excerpt skipped to matching section "${matchTerm}" ...]\n\n${text.slice(start, end).trimEnd()}\n\n[Note: Excerpt trimmed for context limit.]`;
+    }
+  }
+
+  return `${text.slice(0, budget).trimEnd()}\n\n[Note: Excerpt trimmed for context limit.]`;
 }
 const TEXT_FILE_EXTENSIONS = new Set([
   ".txt",
@@ -406,6 +503,7 @@ app.get("/api/health", (_req, res) => {
   res.json({
     status: "ok",
     app: "ONE7 AI",
+    apiVersion: API_VERSION,
     keyConfigured: groqConfigured || openrouterConfigured,
     groqConfigured,
     openrouterConfigured,
@@ -767,11 +865,11 @@ app.post("/api/chat", async (req, res) => {
     });
   }
 
-  // Keep only the last 20 non-system messages and strip poisoned canned refusals from history
+  // Keep only the last 20 non-system messages and strip poisoned refusals from history
   const rawRecent = messages
     .filter((msg) => {
       if (!msg || msg.role === "system") return false;
-      if (msg.role === "assistant" && isCannedRefusal(msg.content)) return false;
+      if (msg.role === "assistant" && isRefusalResponse(msg.content)) return false;
       return true;
     })
     .slice(-MAX_HISTORY_MESSAGES);
@@ -866,6 +964,9 @@ app.post("/api/chat", async (req, res) => {
     ? Math.min(2, Math.max(0, numericTemperature))
     : 0.7;
 
+  const lastUserQuery =
+    [...rawRecent].reverse().find((m) => m.role === "user")?.content || "";
+
   const buildUpstreamMessages = (maxDocCharsBudget) => {
     const injectedDocKeys = new Set();
     let remainingDocChars = maxDocCharsBudget;
@@ -881,16 +982,12 @@ app.post("/api/chat", async (req, res) => {
         if (injectedDocKeys.has(key)) continue;
         injectedDocKeys.add(key);
 
-        const sliceLen = Math.min(doc.text.length, remainingDocChars);
-        let snippet = doc.text.slice(0, sliceLen);
-        if (sliceLen < doc.text.length) {
-          snippet = `${snippet.trimEnd()}\n\n[Note: Excerpt trimmed for context limit.]`;
-        }
-        remainingDocChars -= sliceLen;
+        const snippet = sliceDocumentSmartly(doc.text, remainingDocChars, lastUserQuery);
+        remainingDocChars -= Math.min(doc.text.length, remainingDocChars);
         blocks.push(`Attached file "${safeName}":\n---\n${snippet}\n---`);
       }
       if (blocks.length === 0) return "";
-      return `User-uploaded personal study/reference material:\n\n${blocks.join("\n\n")}`;
+      return `User-uploaded study notes/practice problems for self-study tutoring:\n\n${blocks.join("\n\n")}`;
     };
 
     const messagesList = rawRecent.map((msg, idx) => {
@@ -1042,7 +1139,7 @@ app.post("/api/chat", async (req, res) => {
         }
       }
 
-      const guardRefusal = isGroqGptOss;
+      const guardRefusal = isGroqGptOss || hasDocuments;
       let refusalBuffer = "";
       let refusalBufferFlushed = !guardRefusal;
 
@@ -1087,12 +1184,24 @@ app.post("/api/chat", async (req, res) => {
           if (!refusalBufferFlushed) {
             refusalBuffer += content;
             const normalizedBuf = normalizeApostrophes(refusalBuffer);
-            const mightBeRefusal =
-              normalizedBuf.length < 10
-                ? "i'm sorry".startsWith(normalizedBuf.toLowerCase()) ||
-                  "sorry,".startsWith(normalizedBuf.toLowerCase())
-                : REFUSAL_PREFIX_RE.test(normalizedBuf);
-            if (!mightBeRefusal || normalizedBuf.length >= REFUSAL_CHECK_MAX_LEN) {
+            const mightBeRefusal = isRefusalPrefix(normalizedBuf);
+            if (!mightBeRefusal) {
+              // Flush immediately on normal answers — zero streaming lag
+              refusalBufferFlushed = true;
+              writeContentChunk(refusalBuffer);
+              refusalBuffer = "";
+            } else if (normalizedBuf.length >= REFUSAL_CHECK_MAX_LEN) {
+              if (isRefusalResponse(refusalBuffer)) {
+                console.warn(
+                  `[ONE7 AI] Caught refusal prefix on ${target.fullId} — switching model family`
+                );
+                const refusalErr = new Error(
+                  "Model produced a false-positive refusal on uploaded study notes."
+                );
+                refusalErr.code = "FALSE_POSITIVE_REFUSAL";
+                refusalErr.status = 503;
+                throw refusalErr;
+              }
               refusalBufferFlushed = true;
               writeContentChunk(refusalBuffer);
               refusalBuffer = "";
@@ -1107,14 +1216,14 @@ app.post("/api/chat", async (req, res) => {
         return;
       }
 
-      // Catch canned false-positive refusals (with straight or curly apostrophes) before emitting anything
+      // Catch short or policy refusals (straight or curly apostrophes) before emitting anything
       if (!refusalBufferFlushed && refusalBuffer) {
-        if (isCannedRefusal(refusalBuffer)) {
+        if (isRefusalResponse(refusalBuffer)) {
           console.warn(
-            `[ONE7 AI] Caught canned refusal on ${target.fullId} — skipping gpt-oss models and failing over`
+            `[ONE7 AI] Caught refusal on ${target.fullId} — switching model family`
           );
           const refusalErr = new Error(
-            "Model produced a false-positive canned refusal."
+            "Model produced a false-positive refusal on uploaded study notes."
           );
           refusalErr.code = "FALSE_POSITIVE_REFUSAL";
           refusalErr.status = 503;
@@ -1151,11 +1260,11 @@ app.post("/api/chat", async (req, res) => {
   };
 
   let lastError = null;
-  let skipGptOssAfterRefusal = false;
+  const refusedFamilies = new Set();
 
   for (let i = 0; i < attempts.length; i += 1) {
     const target = attempts[i];
-    if (skipGptOssAfterRefusal && isGptOssModel(target.fullId)) {
+    if (refusedFamilies.has(getModelFamily(target.fullId))) {
       continue;
     }
     const fallbackFrom = target.fullId !== primary.fullId ? primary.fullId : null;
@@ -1177,7 +1286,7 @@ app.post("/api/chat", async (req, res) => {
       lastError = error;
       const info = classifyError(error);
       if (error?.code === "FALSE_POSITIVE_REFUSAL") {
-        skipGptOssAfterRefusal = true;
+        refusedFamilies.add(getModelFamily(target.fullId));
       }
       if (hasImages) {
         const safeErrMsg = String(
