@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import {
   AlertCircle,
   Brain,
+  Check,
   Code2,
   ExternalLink,
   GraduationCap,
@@ -43,16 +44,114 @@ function getDisplayName(user) {
   return email.includes('@') ? email.split('@')[0] : 'ONE7 User'
 }
 
+function NicknameEditor({ initialNickname, isCloudSynced, onSaveNickname }) {
+  const [draft, setDraft] = useState(initialNickname || '')
+  const [saving, setSaving] = useState(false)
+  const [savedNotice, setSavedNotice] = useState(false)
+  const [error, setError] = useState('')
+
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    if (saving) return
+    setSaving(true)
+    setError('')
+    setSavedNotice(false)
+    try {
+      const result = await onSaveNickname?.(draft)
+      if (typeof result?.nickname === 'string') {
+        setDraft(result.nickname)
+      }
+      if (result?.error) {
+        setError(result.error)
+      } else {
+        setSavedNotice(true)
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to save nickname right now.',
+      )
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="mb-3 rounded-2xl border border-white/[0.14] bg-[#141414] p-4"
+    >
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <label
+          htmlFor="settings-nickname-input"
+          className="text-xs font-semibold tracking-wide text-white"
+        >
+          Nickname
+        </label>
+        <span className="text-[10px] text-white/45">
+          {savedNotice
+            ? 'Saved'
+            : isCloudSynced
+              ? 'Synced to account'
+              : 'Saved on device'}
+        </span>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <input
+          id="settings-nickname-input"
+          type="text"
+          maxLength={24}
+          value={draft}
+          onChange={(e) => {
+            setDraft(e.target.value)
+            if (savedNotice) setSavedNotice(false)
+            if (error) setError('')
+          }}
+          placeholder="What should ONE7 AI call you?"
+          className="h-9 min-w-0 flex-1 rounded-xl border border-white/[0.16] bg-black px-3 text-xs text-white placeholder-white/35 outline-none transition focus:border-white/55"
+        />
+        <button
+          type="submit"
+          disabled={saving}
+          className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-white px-3.5 text-xs font-semibold text-black transition hover:bg-white/85 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {saving ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : savedNotice ? (
+            <>
+              <Check className="h-3.5 w-3.5" />
+              <span>Saved</span>
+            </>
+          ) : (
+            <span>Save</span>
+          )}
+        </button>
+      </div>
+
+      {error && (
+        <p className="mt-2 flex items-start gap-1.5 text-[11px] text-white/85">
+          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
+          <span>{error}</span>
+        </p>
+      )}
+    </form>
+  )
+}
+
 export default function SettingsModal({
   isOpen,
   settings,
   defaultSystemPrompt,
   conversationCount,
   user,
+  nickname,
   isSupabaseConfigured,
   isCloudSynced,
   onClose,
   onUpdateSettings,
+  onSaveNickname,
   onSelectAgent,
   onClearAllChats,
   onOpenAuth,
@@ -193,6 +292,14 @@ export default function SettingsModal({
             <p className="mb-2.5 text-[10px] font-semibold tracking-[0.14em] text-white/45 uppercase">
               Profile &amp; Account
             </p>
+
+            {/* User Nickname (available for both guest & signed-in users) */}
+            <NicknameEditor
+              key={`${isOpen ? 'open' : 'closed'}-${user?.id || 'guest'}`}
+              initialNickname={nickname}
+              isCloudSynced={isCloudSynced}
+              onSaveNickname={onSaveNickname}
+            />
 
             {user ? (
               <div className="rounded-2xl border border-white/[0.14] bg-[#141414] p-4">

@@ -66,15 +66,35 @@ const HEALTH_POLL_INTERVAL_MS = 10000
 const CLIENT_FETCH_TIMEOUT_MS = 55000
 const STORAGE_KEY = 'one7_ai_conversations_v1'
 const SETTINGS_STORAGE_KEY = 'one7_ai_settings_v1'
+const NICKNAME_STORAGE_KEY = 'one7_nickname'
 const DEFAULT_TEMPERATURE = 0.7
 const EMPTY_MESSAGES = []
 
-function getTimeGreeting(date = new Date()) {
+function sanitizeNickname(value) {
+  let out = ''
+  for (const ch of String(value ?? '')) {
+    const code = ch.codePointAt(0)
+    if (code === undefined) continue
+    out += code < 32 || code === 127 ? ' ' : ch
+  }
+  return out.replace(/\s+/g, ' ').trim().slice(0, 24)
+}
+
+function loadNickname() {
+  try {
+    return sanitizeNickname(localStorage.getItem(NICKNAME_STORAGE_KEY) || '')
+  } catch {
+    return ''
+  }
+}
+
+function getTimeGreeting(nickname = '', date = new Date()) {
+  const clean = sanitizeNickname(nickname)
   const hour = date.getHours()
-  if (hour >= 5 && hour < 12) return 'Good morning'
-  if (hour >= 12 && hour < 17) return 'Good afternoon'
-  if (hour >= 17 && hour < 21) return 'Good evening'
-  return "What's on your mind?"
+  if (hour >= 5 && hour < 12) return clean ? `Good morning, ${clean}` : 'Good morning'
+  if (hour >= 12 && hour < 17) return clean ? `Good afternoon, ${clean}` : 'Good afternoon'
+  if (hour >= 17 && hour < 21) return clean ? `Good evening, ${clean}` : 'Good evening'
+  return clean ? `What's on your mind, ${clean}?` : "What's on your mind?"
 }
 
 function createId() {
@@ -197,6 +217,7 @@ export default function App() {
   const [authModalMode, setAuthModalMode] = useState('signin')
   const [modelPickerOpen, setModelPickerOpen] = useState(false)
   const [user, setUser] = useState(null)
+  const [nickname, setNickname] = useState(() => loadNickname())
   const [isSyncingCloud, setIsSyncingCloud] = useState(false)
   const [input, setInput] = useState('')
   const [model, setModel] = useState(() => getValidModelId(DEFAULT_MODEL))
@@ -707,12 +728,48 @@ export default function App() {
   const activeConversation = conversations.find((c) => c.id === activeChatId) || null
   const messages = activeConversation?.messages ?? EMPTY_MESSAGES
 
+  const handleSaveNickname = useCallback(
+    async (rawValue) => {
+      const clean = sanitizeNickname(rawValue)
+      setNickname(clean)
+      try {
+        if (clean) {
+          localStorage.setItem(NICKNAME_STORAGE_KEY, clean)
+        } else {
+          localStorage.removeItem(NICKNAME_STORAGE_KEY)
+        }
+      } catch {
+        // Ignore storage errors
+      }
+
+      if (userIdRef.current && isSupabaseConfigured && supabase) {
+        const { error } = await supabase.auth.updateUser({
+          data: { nickname: clean },
+        })
+        if (error) {
+          return {
+            nickname: clean,
+            error: `Saved locally, but cloud sync failed: ${error.message}`,
+          }
+        }
+        return { ok: true, nickname: clean, synced: true }
+      }
+
+      return { ok: true, nickname: clean, synced: false }
+    },
+    [],
+  )
+
   const syncSessionState = useCallback((session) => {
     const nextUser = session?.user ?? null
     const nextUserId = nextUser?.id ?? null
     const previousUserId = userIdRef.current
 
     setUser(nextUser)
+    if (nextUser && typeof nextUser.user_metadata?.nickname === 'string') {
+      const cloudNickname = sanitizeNickname(nextUser.user_metadata.nickname)
+      setNickname(cloudNickname)
+    }
     if (nextUserId === previousUserId) return
 
     userIdRef.current = nextUserId
@@ -818,6 +875,19 @@ export default function App() {
       // Ignore storage errors
     }
   }, [settings])
+
+  // Persist user nickname to localStorage
+  useEffect(() => {
+    try {
+      if (nickname) {
+        localStorage.setItem(NICKNAME_STORAGE_KEY, nickname)
+      } else {
+        localStorage.removeItem(NICKNAME_STORAGE_KEY)
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [nickname])
 
   // Poll backend health
   useEffect(() => {
@@ -1195,6 +1265,7 @@ export default function App() {
             model,
             systemPrompt: settings.systemPrompt.trim() || DEFAULT_SYSTEM_PROMPT,
             temperature: settings.temperature,
+            nickname: sanitizeNickname(nickname),
           }),
           signal: controller.signal,
         })
@@ -1454,7 +1525,7 @@ export default function App() {
         setIsStreaming(false)
       }
     },
-    [activeChatId, conversations, isStreaming, model, quotaMap, settings, updateAssistantMessage],
+    [activeChatId, conversations, isStreaming, model, nickname, quotaMap, settings, updateAssistantMessage],
   )
 
   useEffect(() => {
@@ -1475,8 +1546,8 @@ export default function App() {
 
   const statusMeta = getStatusMeta(health)
   const canSend = input.trim().length > 0 && !isStreaming
-  const greeting = getTimeGreeting()
-  const showNightPromptOnly = greeting === "What's on your mind?"
+  const greeting = getTimeGreeting(nickname)
+  const showNightPromptOnly = greeting.startsWith("What's on your mind")
 
   return (
     <div className="relative flex h-dvh w-full max-w-full overflow-hidden bg-[#000000] text-white">
@@ -1835,6 +1906,7 @@ export default function App() {
         defaultSystemPrompt={DEFAULT_SYSTEM_PROMPT}
         conversationCount={conversations.filter((c) => c.messages.length > 0).length}
         user={user}
+        nickname={nickname}
         isSupabaseConfigured={isSupabaseConfigured}
         isCloudSynced={Boolean(user)}
         deleteConfirmOpenExternal={deleteConfirmOpen}
@@ -1844,6 +1916,7 @@ export default function App() {
           setSettingsOpen(false)
         }}
         onUpdateSettings={handleUpdateSettings}
+        onSaveNickname={handleSaveNickname}
         onSelectAgent={handleSelectAgent}
         onClearAllChats={handleClearAllChats}
         onOpenAuth={openAuthModal}

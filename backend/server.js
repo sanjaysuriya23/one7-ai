@@ -130,6 +130,22 @@ function buildAttemptSequence(requestedModel) {
   return { primary, attempts };
 }
 
+function sanitizeNickname(value) {
+  if (typeof value !== "string") return "";
+  let cleaned = "";
+  for (const ch of value) {
+    const code = ch.codePointAt(0);
+    if (code === undefined) continue;
+    cleaned += code < 32 || code === 127 ? " " : ch;
+  }
+  return cleaned
+    .replace(/<[^>]*>/g, "")
+    .replace(/["'<>`]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 24);
+}
+
 function formatIstDateTime(date = new Date()) {
   const formatted = new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Kolkata",
@@ -324,7 +340,7 @@ app.delete("/api/account", async (req, res) => {
 });
 
 app.post("/api/chat", async (req, res) => {
-  const { messages, model, systemPrompt, temperature } = req.body ?? {};
+  const { messages, model, systemPrompt, temperature, nickname } = req.body ?? {};
 
   if (!Array.isArray(messages) || messages.length === 0) {
     return res.status(400).json({
@@ -354,7 +370,11 @@ app.post("/api/chat", async (req, res) => {
     typeof systemPrompt === "string" && systemPrompt.trim()
       ? systemPrompt.trim()
       : SYSTEM_PROMPT;
-  const fullSystemPrompt = `Current date and time: ${formatIstDateTime()}\n\n${NO_TOOL_CALL_INSTRUCTION}\n\n${customPrompt}`;
+  const cleanNickname = sanitizeNickname(nickname);
+  const nicknameInstruction = cleanNickname
+    ? `\n\nThe user's nickname is "${cleanNickname}". Address the user naturally using their nickname "${cleanNickname}" in your response (once naturally, without repeating it awkwardly).`
+    : "";
+  const fullSystemPrompt = `Current date and time: ${formatIstDateTime()}\n\n${NO_TOOL_CALL_INSTRUCTION}${nicknameInstruction}\n\n${customPrompt}`;
 
   const numericTemperature =
     typeof temperature === "number"
