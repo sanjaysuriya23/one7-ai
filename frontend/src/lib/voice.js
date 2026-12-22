@@ -31,8 +31,7 @@ export function getPreferredAudioMimeType() {
 export function getAudioFileExtension(mimeType = '') {
   const lower = String(mimeType || '').toLowerCase()
   if (lower.includes('ogg')) return 'ogg'
-  if (lower.includes('mp4')) return 'mp4'
-  if (lower.includes('m4a')) return 'm4a'
+  if (lower.includes('mp4') || lower.includes('m4a') || lower.includes('aac')) return 'm4a'
   if (lower.includes('wav')) return 'wav'
   return 'webm'
 }

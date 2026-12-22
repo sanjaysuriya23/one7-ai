@@ -13,13 +13,20 @@ const PORT = Number(process.env.PORT) || 5000;
 const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 const FIRST_TOKEN_TIMEOUT_MS = 15000;
+const VISION_FIRST_TOKEN_TIMEOUT_MS = 25000;
 const MAX_HISTORY_MESSAGES = 20;
 const MAX_AUDIO_BYTES = 15 * 1024 * 1024; // 15 MB
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 const MAX_EXTRACTED_DOC_CHARS = 45000;
-const GROQ_WHISPER_MODEL = "whisper-large-v3-turbo";
-const GROQ_VISION_MODEL = "groq:meta-llama/llama-4-scout-17b-16e-instruct";
-const OPENROUTER_VISION_MODEL = "nvidia/nemotron-3.5-super-vl:free";
+const GROQ_WHISPER_MODEL = "whisper-large-v3";
+const GROQ_WHISPER_FALLBACK_MODEL = "whisper-large-v3-turbo";
+const WHISPER_PROMPT =
+  "Casual English and Tanglish conversation. Transcribe clearly in Latin script.";
+const VISION_FALLBACK_CHAIN = [
+  "groq:qwen/qwen3.8-27b",
+  "nvidia/nemotron-3.5-super-vl:free",
+  "openrouter/free",
+];
 const DEFAULT_OPENROUTER_MODEL = "nvidia/nemotron-3.5-super-vl:free";
 const FALLBACK_CHAIN = [
   "nvidia/nemotron-3.5-super-vl:free",
@@ -55,14 +62,24 @@ const ALLOWED_IMAGE_MIMES = new Set(Object.values(IMAGE_MIME_BY_EXT));
 const AUDIO_EXT_BY_MIME = {
   "audio/webm": ".webm",
   "audio/ogg": ".ogg",
-  "audio/mp4": ".mp4",
+  "audio/mp4": ".m4a",
   "audio/m4a": ".m4a",
   "audio/x-m4a": ".m4a",
-  "audio/mpeg": ".mp3",
+  "audio/aac": ".m4a",
   "audio/wav": ".wav",
   "audio/x-wav": ".wav",
   "audio/wave": ".wav",
 };
+const PHANTOM_WHISPER_PHRASES = new Set([
+  "thank you",
+  "thanks for watching",
+  "thank you for watching",
+  "bye",
+  "bye bye",
+  "you",
+  "okay",
+  "subtitles by the amara org community",
+]);
 const SYSTEM_PROMPT =
   "You are ONE7 AI, a concise, capable, and helpful AI assistant. Respond clearly using clean Markdown when appropriate.";
 const NO_TOOL_CALL_INSTRUCTION =
@@ -195,10 +212,11 @@ function buildAttemptSequence(requestedModel, { hasImages = false } = {}) {
   };
 
   if (hasImages) {
-    // Prefer Groq Llama 4 Scout vision when configured, with automatic failover to OpenRouter VL
-    addAttempt(GROQ_VISION_MODEL);
-    addAttempt(OPENROUTER_VISION_MODEL);
-    const primary = attempts[0] || resolveProviderAndModel(GROQ_VISION_MODEL);
+    // Dedicated vision-only chain — never route image requests to text-only models
+    for (const visionModel of VISION_FALLBACK_CHAIN) {
+      addAttempt(visionModel);
+    }
+    const primary = attempts[0] || resolveProviderAndModel(VISION_FALLBACK_CHAIN[0]);
     return { primary, attempts };
   }
 
@@ -443,24 +461,27 @@ app.post(
       .split(";")[0]
       .trim()
       .toLowerCase();
-    const origExt = path.extname(file.originalname || "").toLowerCase();
-    const ext =
-      AUDIO_EXT_BY_MIME[rawMime] ||
-      ([".webm", ".ogg", ".mp4", ".m4a", ".wav", ".mp3"].includes(origExt)
-        ? origExt
-        : ".webm");
+    const ext = AUDIO_EXT_BY_MIME[rawMime] || ".webm";
     const uploadMime = rawMime.startsWith("audio/") ? rawMime : "audio/webm";
-    const safeFilename = `voice${ext}`;
+    const safeFilename = `audio${ext}`;
+    const rawLanguage = String(req.body?.language ?? "en")
+      .trim()
+      .toLowerCase();
 
-    try {
+    const callGroqWhisper = async (modelName) => {
       const formData = new FormData();
       formData.append(
         "file",
         new Blob([file.buffer], { type: uploadMime }),
         safeFilename
       );
-      formData.append("model", GROQ_WHISPER_MODEL);
-      formData.append("response_format", "json");
+      formData.append("model", modelName);
+      formData.append("temperature", "0");
+      formData.append("response_format", "verbose_json");
+      formData.append("prompt", WHISPER_PROMPT);
+      if (rawLanguage && rawLanguage !== "auto") {
+        formData.append("language", rawLanguage);
+      }
 
       const groqRes = await fetch(
         `${GROQ_BASE_URL}/audio/transcriptions`,
@@ -480,23 +501,90 @@ app.post(
         data = null;
       }
 
-      if (!groqRes.ok) {
+      return { ok: groqRes.ok, status: groqRes.status, data };
+    };
+
+    try {
+      let whisperResult = await callGroqWhisper(GROQ_WHISPER_MODEL);
+      if (
+        !whisperResult.ok &&
+        (whisperResult.status === 429 ||
+          /rate.?limit/i.test(String(whisperResult.data?.error?.message || "")))
+      ) {
+        console.warn(
+          `[ONE7 AI] ${GROQ_WHISPER_MODEL} rate-limited (${whisperResult.status}), retrying with ${GROQ_WHISPER_FALLBACK_MODEL}`
+        );
+        whisperResult = await callGroqWhisper(GROQ_WHISPER_FALLBACK_MODEL);
+      }
+
+      if (!whisperResult.ok) {
         const message =
-          data?.error?.message ||
-          `Transcription failed (HTTP ${groqRes.status}). Please try again.`;
-        return res.status(groqRes.status >= 400 && groqRes.status < 600 ? groqRes.status : 502).json({
-          error: message,
-        });
+          whisperResult.data?.error?.message ||
+          `Transcription failed (HTTP ${whisperResult.status}). Please try again.`;
+        console.warn(
+          `[ONE7 AI] Whisper transcription error (${whisperResult.status}): ${message}`
+        );
+        return res
+          .status(
+            whisperResult.status >= 400 && whisperResult.status < 600
+              ? whisperResult.status
+              : 502
+          )
+          .json({ error: message });
       }
 
-      const text = typeof data?.text === "string" ? data.text.trim() : "";
-      if (!text) {
+      const data = whisperResult.data;
+      const duration = Number(data?.duration) || 0;
+      const segments = Array.isArray(data?.segments) ? data.segments : [];
+
+      let cleanedText = "";
+      let avgNoSpeechProb = 0;
+
+      if (segments.length > 0) {
+        const keptSegments = segments.filter((seg) => {
+          const prob = Number(seg?.no_speech_prob);
+          return !Number.isFinite(prob) || prob <= 0.72;
+        });
+        const probs = segments
+          .map((seg) => Number(seg?.no_speech_prob))
+          .filter((p) => Number.isFinite(p));
+        if (probs.length > 0) {
+          avgNoSpeechProb = probs.reduce((a, b) => a + b, 0) / probs.length;
+        }
+        cleanedText = keptSegments
+          .map((seg) => String(seg?.text || "").trim())
+          .filter(Boolean)
+          .join(" ")
+          .replace(/\s+/g, " ")
+          .trim();
+      } else {
+        cleanedText =
+          typeof data?.text === "string"
+            ? data.text.replace(/\s+/g, " ").trim()
+            : "";
+      }
+
+      const normalizedPhantom = cleanedText
+        .toLowerCase()
+        .replace(/[.!?,;:]+/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+
+      if (
+        normalizedPhantom &&
+        PHANTOM_WHISPER_PHRASES.has(normalizedPhantom) &&
+        (duration < 1.5 || avgNoSpeechProb > 0.6)
+      ) {
+        cleanedText = "";
+      }
+
+      if (!cleanedText) {
         return res.status(422).json({
-          error: "No speech detected in the recording. Please try speaking closer to the mic.",
+          error: "Didn't catch that — please speak clearly and try again.",
         });
       }
 
-      return res.json({ text });
+      return res.json({ text: cleanedText });
     } catch (error) {
       return res.status(502).json({
         error: error?.message || "Unable to reach the transcription service.",
@@ -643,7 +731,7 @@ app.post("/api/chat", async (req, res) => {
       att &&
       att.type === "image" &&
       typeof att.dataUrl === "string" &&
-      att.dataUrl.startsWith("data:image/")
+      /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(att.dataUrl)
   );
   const hasImages = imgAttachments.length > 0;
 
@@ -765,10 +853,11 @@ app.post("/api/chat", async (req, res) => {
       controller.signal.addEventListener("abort", onClientAbort, { once: true });
     }
 
+    const timeoutMs = hasImages ? VISION_FIRST_TOKEN_TIMEOUT_MS : FIRST_TOKEN_TIMEOUT_MS;
     const firstTokenTimer = setTimeout(() => {
       timedOut = true;
       attemptController.abort();
-    }, FIRST_TOKEN_TIMEOUT_MS);
+    }, timeoutMs);
 
     let metaSent = false;
     let emittedContentChars = 0;
@@ -777,13 +866,19 @@ app.post("/api/chat", async (req, res) => {
       const isGroqGptOss =
         target.provider === "groq" &&
         /^openai\/gpt-oss-(20b|120b)$/i.test(target.upstreamModel);
+      const isGroqQwenVision =
+        target.provider === "groq" &&
+        target.upstreamModel === "qwen/qwen3.8-27b" &&
+        hasImages;
       const requestBody = {
         model: target.upstreamModel,
         messages: upstreamMessages,
         temperature: resolvedTemperature,
         stream: true,
       };
-      if (isGroqGptOss) {
+      if (isGroqQwenVision) {
+        requestBody.reasoning_effort = "none";
+      } else if (isGroqGptOss) {
         requestBody.reasoning_effort = "low";
       }
 
@@ -795,7 +890,7 @@ app.post("/api/chat", async (req, res) => {
       } catch (createErr) {
         const errMsg = String(createErr?.message || createErr?.error?.message || "");
         if (
-          isGroqGptOss &&
+          (isGroqGptOss || isGroqQwenVision) &&
           Number(createErr?.status) === 400 &&
           /reasoning_effort/i.test(errMsg)
         ) {
@@ -863,7 +958,7 @@ app.post("/api/chat", async (req, res) => {
     } catch (err) {
       if (timedOut && !controller.signal.aborted) {
         const timeoutErr = new Error(
-          `Model timed out after ${Math.round(FIRST_TOKEN_TIMEOUT_MS / 1000)}s.`
+          `Model timed out after ${Math.round(timeoutMs / 1000)}s.`
         );
         timeoutErr.code = "ETIMEDOUT";
         timeoutErr.status = 504;
@@ -898,6 +993,16 @@ app.post("/api/chat", async (req, res) => {
 
       lastError = error;
       const info = classifyError(error);
+      if (hasImages) {
+        const safeErrMsg = String(
+          error?.error?.message || error?.message || "Unknown vision error"
+        )
+          .replace(/data:image\/[^"'\s)]+/gi, "[image-data-omitted]")
+          .slice(0, 280);
+        console.warn(
+          `[ONE7 AI] Vision error on ${target.fullId} (status=${error?.status ?? info.status}): ${safeErrMsg}`
+        );
+      }
 
       // Once visible tokens have started streaming, we cannot switch models cleanly
       if (tokensSent || !info.retryable || i === attempts.length - 1) {

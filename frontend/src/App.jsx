@@ -537,7 +537,14 @@ export default function App() {
 
       let stream
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+            channelCount: 1,
+          },
+        })
       } catch (err) {
         const msg = getMicrophoneErrorMessage(err)
         if (isLive) {
@@ -572,6 +579,7 @@ export default function App() {
 
       mediaRecorderRef.current = recorder
       const resolvedMime = recorder.mimeType || preferredMime || 'audio/webm'
+      const recordedStartedAt = Date.now()
 
       if (isLive) {
         setLiveVoiceState('listening')
@@ -610,9 +618,10 @@ export default function App() {
           return
         }
 
+        const durationMs = Date.now() - recordedStartedAt
         const blob = new Blob(chunks, { type: resolvedMime })
-        if (!blob || blob.size < 400) {
-          const msg = 'No speech detected. Tap the mic and try again.'
+        if (!blob || blob.size < 1024 || durationMs < 350) {
+          const msg = "Didn't catch that — hold/speak a bit longer."
           if (isLive) {
             setLiveVoiceError(msg)
             setLiveVoiceState('idle')
@@ -673,8 +682,10 @@ export default function App() {
             source.connect(analyser)
             const buffer = new Uint8Array(analyser.fftSize)
             let speechStarted = false
+            let speechActiveMs = 0
+            let lastCheckAt = Date.now()
             let silenceSince = 0
-            const startedAt = Date.now()
+            const startedAt = lastCheckAt
 
             silenceIntervalRef.current = setInterval(() => {
               if (!mediaRecorderRef.current || mediaRecorderRef.current.state !== 'recording') {
@@ -688,23 +699,33 @@ export default function App() {
               }
               const rms = Math.sqrt(sumSquares / buffer.length)
               const now = Date.now()
+              const deltaMs = Math.max(0, Math.min(250, now - lastCheckAt))
+              lastCheckAt = now
 
               if (rms > 0.028) {
-                speechStarted = true
+                if (!speechStarted) {
+                  speechActiveMs += deltaMs
+                  if (speechActiveMs >= 300) {
+                    speechStarted = true
+                  }
+                }
                 silenceSince = 0
               } else if (speechStarted) {
                 if (!silenceSince) silenceSince = now
-                if (now - silenceSince >= 1500) {
+                if (now - silenceSince >= 1800) {
                   stopAudioRecording({ cancel: false })
                 }
-              } else if (now - startedAt >= 12000) {
-                // Stop gracefully after 12s of complete silence
-                stopAudioRecording({ cancel: true })
-                if (liveVoiceOpenRef.current) {
-                  setLiveVoiceState('idle')
+              } else {
+                speechActiveMs = 0
+                if (now - startedAt >= 15000) {
+                  // Stop gracefully after 15s of complete silence
+                  stopAudioRecording({ cancel: true })
+                  if (liveVoiceOpenRef.current) {
+                    setLiveVoiceState('idle')
+                  }
                 }
               }
-            }, 90)
+            }, 80)
           }
         } catch {
           // Proceed with manual stop if AudioContext is unavailable
