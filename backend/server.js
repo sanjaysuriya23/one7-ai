@@ -1,7 +1,11 @@
 import "dotenv/config";
+import path from "node:path";
 import cors from "cors";
 import express from "express";
+import mammoth from "mammoth";
+import multer from "multer";
 import OpenAI from "openai";
+import { PDFParse } from "pdf-parse";
 import { createClient } from "@supabase/supabase-js";
 
 const app = express();
@@ -10,12 +14,55 @@ const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 const FIRST_TOKEN_TIMEOUT_MS = 15000;
 const MAX_HISTORY_MESSAGES = 20;
+const MAX_AUDIO_BYTES = 15 * 1024 * 1024; // 15 MB
+const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_EXTRACTED_DOC_CHARS = 45000;
+const GROQ_WHISPER_MODEL = "whisper-large-v3-turbo";
+const GROQ_VISION_MODEL = "groq:meta-llama/llama-4-scout-17b-16e-instruct";
+const OPENROUTER_VISION_MODEL = "nvidia/nemotron-3.5-super-vl:free";
 const DEFAULT_OPENROUTER_MODEL = "nvidia/nemotron-3.5-super-vl:free";
 const FALLBACK_CHAIN = [
   "nvidia/nemotron-3.5-super-vl:free",
   "liquid/lfm-3-1.7b:free",
   "openrouter/free",
 ];
+const TEXT_FILE_EXTENSIONS = new Set([
+  ".txt",
+  ".md",
+  ".csv",
+  ".json",
+  ".xml",
+  ".html",
+  ".css",
+  ".js",
+  ".jsx",
+  ".ts",
+  ".tsx",
+  ".py",
+  ".java",
+  ".c",
+  ".cpp",
+  ".sql",
+  ".log",
+]);
+const IMAGE_MIME_BY_EXT = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+};
+const ALLOWED_IMAGE_MIMES = new Set(Object.values(IMAGE_MIME_BY_EXT));
+const AUDIO_EXT_BY_MIME = {
+  "audio/webm": ".webm",
+  "audio/ogg": ".ogg",
+  "audio/mp4": ".mp4",
+  "audio/m4a": ".m4a",
+  "audio/x-m4a": ".m4a",
+  "audio/mpeg": ".mp3",
+  "audio/wav": ".wav",
+  "audio/x-wav": ".wav",
+  "audio/wave": ".wav",
+};
 const SYSTEM_PROMPT =
   "You are ONE7 AI, a concise, capable, and helpful AI assistant. Respond clearly using clean Markdown when appropriate.";
 const NO_TOOL_CALL_INSTRUCTION =
@@ -29,7 +76,33 @@ const MODEL_UNAVAILABLE_MESSAGE =
   "The selected model is temporarily unavailable or returned no content. Please try another model from the selector.";
 
 app.use(cors());
-app.use(express.json({ limit: "2mb" }));
+app.use(express.json({ limit: "12mb" }));
+
+const audioUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_AUDIO_BYTES },
+});
+
+const fileUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_FILE_BYTES },
+});
+
+function handleSingleUpload(uploader, fieldName, maxMb) {
+  return (req, res, next) => {
+    uploader.single(fieldName)(req, res, (err) => {
+      if (!err) return next();
+      if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
+        return res.status(413).json({
+          error: `File is too large. Maximum allowed size is ${maxMb} MB.`,
+        });
+      }
+      return res.status(400).json({
+        error: err?.message || "Invalid file upload.",
+      });
+    });
+  };
+}
 
 let cachedOpenRouterClient = null;
 let cachedOpenRouterKey = null;
@@ -109,8 +182,7 @@ function getClientForProvider(provider) {
   return provider === "groq" ? getGroqClient() : getOpenRouterClient();
 }
 
-function buildAttemptSequence(requestedModel) {
-  const primary = resolveProviderAndModel(requestedModel);
+function buildAttemptSequence(requestedModel, { hasImages = false } = {}) {
   const attempts = [];
   const seen = new Set();
 
@@ -122,6 +194,15 @@ function buildAttemptSequence(requestedModel) {
     attempts.push(resolved);
   };
 
+  if (hasImages) {
+    // Prefer Groq Llama 4 Scout vision when configured, with automatic failover to OpenRouter VL
+    addAttempt(GROQ_VISION_MODEL);
+    addAttempt(OPENROUTER_VISION_MODEL);
+    const primary = attempts[0] || resolveProviderAndModel(GROQ_VISION_MODEL);
+    return { primary, attempts };
+  }
+
+  const primary = resolveProviderAndModel(requestedModel);
   addAttempt(primary.fullId);
   for (const fallback of FALLBACK_CHAIN) {
     addAttempt(fallback);
@@ -339,8 +420,196 @@ app.delete("/api/account", async (req, res) => {
   }
 });
 
+// Speech-to-text via Groq Whisper (replaces broken Android WebView Web Speech API)
+app.post(
+  "/api/transcribe",
+  handleSingleUpload(audioUpload, "file", 15),
+  async (req, res) => {
+    const groqKey = process.env.GROQ_API_KEY?.trim();
+    if (!groqKey) {
+      return res.status(503).json({
+        error: "Voice transcription is not configured yet. Please add GROQ_API_KEY on the server.",
+      });
+    }
+
+    const file = req.file;
+    if (!file || !file.buffer || file.buffer.length === 0) {
+      return res.status(400).json({
+        error: "No audio recording was received. Please try speaking again.",
+      });
+    }
+
+    const rawMime = String(file.mimetype || "")
+      .split(";")[0]
+      .trim()
+      .toLowerCase();
+    const origExt = path.extname(file.originalname || "").toLowerCase();
+    const ext =
+      AUDIO_EXT_BY_MIME[rawMime] ||
+      ([".webm", ".ogg", ".mp4", ".m4a", ".wav", ".mp3"].includes(origExt)
+        ? origExt
+        : ".webm");
+    const uploadMime = rawMime.startsWith("audio/") ? rawMime : "audio/webm";
+    const safeFilename = `voice${ext}`;
+
+    try {
+      const formData = new FormData();
+      formData.append(
+        "file",
+        new Blob([file.buffer], { type: uploadMime }),
+        safeFilename
+      );
+      formData.append("model", GROQ_WHISPER_MODEL);
+      formData.append("response_format", "json");
+
+      const groqRes = await fetch(
+        `${GROQ_BASE_URL}/audio/transcriptions`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${groqKey}`,
+          },
+          body: formData,
+        }
+      );
+
+      let data = null;
+      try {
+        data = await groqRes.json();
+      } catch {
+        data = null;
+      }
+
+      if (!groqRes.ok) {
+        const message =
+          data?.error?.message ||
+          `Transcription failed (HTTP ${groqRes.status}). Please try again.`;
+        return res.status(groqRes.status >= 400 && groqRes.status < 600 ? groqRes.status : 502).json({
+          error: message,
+        });
+      }
+
+      const text = typeof data?.text === "string" ? data.text.trim() : "";
+      if (!text) {
+        return res.status(422).json({
+          error: "No speech detected in the recording. Please try speaking closer to the mic.",
+        });
+      }
+
+      return res.json({ text });
+    } catch (error) {
+      return res.status(502).json({
+        error: error?.message || "Unable to reach the transcription service.",
+      });
+    }
+  }
+);
+
+// Extract text from PDF, DOCX, text/code files, or prepare base64 dataUrl for images
+app.post(
+  "/api/extract-file",
+  handleSingleUpload(fileUpload, "file", 10),
+  async (req, res) => {
+    const file = req.file;
+    if (!file || !file.buffer || file.buffer.length === 0) {
+      return res.status(400).json({
+        error: "No file was received. Please choose a file and try again.",
+      });
+    }
+
+    const rawName = path.basename(String(file.originalname || "file")).trim();
+    const safeName = rawName.slice(0, 120) || "attachment";
+    const ext = path.extname(safeName).toLowerCase();
+    const rawMime = String(file.mimetype || "")
+      .split(";")[0]
+      .trim()
+      .toLowerCase();
+
+    // Image branch (.png, .jpg, .jpeg, .webp)
+    const imageMime =
+      IMAGE_MIME_BY_EXT[ext] || (ALLOWED_IMAGE_MIMES.has(rawMime) ? rawMime : null);
+    if (imageMime) {
+      if (file.size > 6 * 1024 * 1024) {
+        return res.status(413).json({
+          error: "Image is too large for vision analysis. Please choose an image under 6 MB.",
+        });
+      }
+      const dataUrl = `data:${imageMime};base64,${file.buffer.toString("base64")}`;
+      return res.json({
+        type: "image",
+        name: safeName,
+        size: file.size,
+        mimeType: imageMime,
+        dataUrl,
+      });
+    }
+
+    try {
+      let extractedText = "";
+
+      if (ext === ".pdf" || rawMime === "application/pdf") {
+        const parser = new PDFParse({ data: file.buffer });
+        try {
+          const parsed = await parser.getText();
+          extractedText = String(parsed?.text || "");
+        } finally {
+          await parser.destroy?.().catch(() => {});
+        }
+      } else if (
+        ext === ".docx" ||
+        rawMime ===
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      ) {
+        const result = await mammoth.extractRawText({ buffer: file.buffer });
+        extractedText = String(result?.value || "");
+      } else if (TEXT_FILE_EXTENSIONS.has(ext) || rawMime.startsWith("text/")) {
+        extractedText = file.buffer.toString("utf8");
+      } else {
+        return res.status(400).json({
+          error:
+            "Unsupported file type. Upload a PDF, DOCX, text/code file, or PNG/JPG/WebP image.",
+        });
+      }
+
+      // Clean null bytes while preserving newlines/indentation for code files
+      let cleaned = extractedText.replace(/\0/g, "").replace(/\r\n/g, "\n").trim();
+
+      if (!cleaned) {
+        return res.status(422).json({
+          error:
+            ext === ".pdf"
+              ? "No readable text found in this PDF. It may be scanned or image-only."
+              : "This file appears to be empty.",
+        });
+      }
+
+      let truncated = false;
+      if (cleaned.length > MAX_EXTRACTED_DOC_CHARS) {
+        cleaned = `${cleaned.slice(0, MAX_EXTRACTED_DOC_CHARS).trimEnd()}\n\n[Note: Document truncated to the first ${MAX_EXTRACTED_DOC_CHARS.toLocaleString("en-US")} characters.]`;
+        truncated = true;
+      }
+
+      return res.json({
+        type: "document",
+        name: safeName,
+        size: file.size,
+        text: cleaned,
+        charCount: cleaned.length,
+        truncated,
+      });
+    } catch (error) {
+      return res.status(422).json({
+        error:
+          error?.message ||
+          "Could not read text from this file. Please try another file.",
+      });
+    }
+  }
+);
+
 app.post("/api/chat", async (req, res) => {
-  const { messages, model, systemPrompt, temperature, nickname } = req.body ?? {};
+  const { messages, model, systemPrompt, temperature, nickname, attachments } =
+    req.body ?? {};
 
   if (!Array.isArray(messages) || messages.length === 0) {
     return res.status(400).json({
@@ -350,17 +619,46 @@ app.post("/api/chat", async (req, res) => {
     });
   }
 
+  // Keep only the last 20 non-system messages for speed and strip client-only fields
+  const rawRecent = messages
+    .filter((msg) => msg && msg.role !== "system")
+    .slice(-MAX_HISTORY_MESSAGES);
+
+  const lastMessageRaw = rawRecent[rawRecent.length - 1];
+  const rawAttachments = Array.isArray(attachments)
+    ? attachments
+    : Array.isArray(lastMessageRaw?.attachments)
+      ? lastMessageRaw.attachments
+      : [];
+
+  const docAttachments = rawAttachments.filter(
+    (att) =>
+      att &&
+      att.type === "document" &&
+      typeof att.text === "string" &&
+      att.text.trim().length > 0
+  );
+  const imgAttachments = rawAttachments.filter(
+    (att) =>
+      att &&
+      att.type === "image" &&
+      typeof att.dataUrl === "string" &&
+      att.dataUrl.startsWith("data:image/")
+  );
+  const hasImages = imgAttachments.length > 0;
+
   const defaultRequested = getGroqClient()
     ? "groq:openai/gpt-oss-20b"
     : process.env.DEFAULT_MODEL || DEFAULT_OPENROUTER_MODEL;
   const requestedModel = model || defaultRequested;
 
-  const { primary, attempts } = buildAttemptSequence(requestedModel);
+  const { primary, attempts } = buildAttemptSequence(requestedModel, { hasImages });
 
   if (attempts.length === 0) {
     return res.status(503).json({
-      error:
-        "No AI provider API key is configured. Please add GROQ_API_KEY or OPENROUTER_API_KEY in backend/.env or Render environment variables.",
+      error: hasImages
+        ? "No vision-capable AI provider API key is configured. Please add GROQ_API_KEY or OPENROUTER_API_KEY on the server."
+        : "No AI provider API key is configured. Please add GROQ_API_KEY or OPENROUTER_API_KEY in backend/.env or Render environment variables.",
       code: "MODEL_UNAVAILABLE",
       resetInSeconds: 0,
     });
@@ -386,10 +684,46 @@ app.post("/api/chat", async (req, res) => {
     ? Math.min(2, Math.max(0, numericTemperature))
     : 0.7;
 
-  // Keep only the last 20 non-system messages for speed
-  const recentMessages = messages
-    .filter((msg) => msg && msg.role !== "system")
-    .slice(-MAX_HISTORY_MESSAGES);
+  const recentMessages = rawRecent.map((msg, idx) => {
+    const baseRole = msg.role === "assistant" ? "assistant" : "user";
+    const baseContent = typeof msg.content === "string" ? msg.content : "";
+
+    if (idx !== rawRecent.length - 1 || baseRole !== "user") {
+      return { role: baseRole, content: baseContent };
+    }
+
+    // Inject extracted document contents cleanly into the latest user message
+    let textContent = baseContent.trim();
+    if (docAttachments.length > 0) {
+      const docBlocks = docAttachments
+        .map((doc) => {
+          const safeDocName = String(doc.name || "attachment").replace(/["\r\n]/g, "").slice(0, 120);
+          const safeText = doc.text.slice(0, MAX_EXTRACTED_DOC_CHARS);
+          return `Attached file "${safeDocName}":\n---\n${safeText}\n---`;
+        })
+        .join("\n\n");
+      textContent = textContent
+        ? `${docBlocks}\n\nUser request:\n${textContent}`
+        : `${docBlocks}\n\nUser request:\nAnalyze this file and summarize the key points.`;
+    }
+
+    if (hasImages) {
+      const promptText =
+        textContent || "Analyze this image and describe the key details clearly.";
+      return {
+        role: "user",
+        content: [
+          { type: "text", text: promptText },
+          ...imgAttachments.slice(0, 4).map((img) => ({
+            type: "image_url",
+            image_url: { url: img.dataUrl },
+          })),
+        ],
+      };
+    }
+
+    return { role: "user", content: textContent };
+  });
 
   const upstreamMessages = [
     { role: "system", content: fullSystemPrompt },

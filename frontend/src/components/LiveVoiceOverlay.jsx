@@ -4,6 +4,7 @@ import { AlertCircle, Mic, MicOff, Square, Volume2, VolumeX, X } from 'lucide-re
 const STATE_LABELS = {
   idle: 'Tap the mic to speak',
   listening: 'Listening…',
+  transcribing: 'Transcribing…',
   thinking: 'Thinking…',
   speaking: 'Speaking…',
   error: 'Voice unavailable',
@@ -35,9 +36,11 @@ export default function LiveVoiceOverlay({
 
   const statusLabel = STATE_LABELS[voiceState] || 'Live Voice'
   const isListening = voiceState === 'listening'
+  const isTranscribing = voiceState === 'transcribing'
   const isThinking = voiceState === 'thinking'
   const isSpeaking = voiceState === 'speaking'
-  const isActive = isListening || isThinking || isSpeaking
+  const isBusy = isTranscribing || isThinking
+  const isActive = isListening || isBusy || isSpeaking
 
   return (
     <div
@@ -87,7 +90,7 @@ export default function LiveVoiceOverlay({
             </>
           )}
 
-          {isThinking && (
+          {isBusy && (
             <span
               aria-hidden="true"
               className="absolute inset-8 rounded-full border border-white/15 border-t-white/80 animate-spin"
@@ -102,7 +105,7 @@ export default function LiveVoiceOverlay({
                 ? 'border-white bg-white text-black shadow-[0_0_70px_-10px_rgba(255,255,255,0.55)] animate-voice-breath'
                 : isSpeaking
                   ? 'border-white/80 bg-[#141414] text-white shadow-[0_0_60px_-12px_rgba(255,255,255,0.4)]'
-                  : isThinking
+                  : isBusy
                     ? 'border-white/35 bg-[#0A0A0A] text-white'
                     : 'border-white/20 bg-[#0A0A0A] text-white/70'
             }`}
@@ -127,7 +130,7 @@ export default function LiveVoiceOverlay({
                   style={{ animationDelay: '0.6s' }}
                 />
               </div>
-            ) : isThinking ? (
+            ) : isBusy ? (
               <div className="flex items-center gap-1.5" aria-hidden="true">
                 <span className="h-2 w-2 rounded-full bg-white/80 animate-pulse" />
                 <span
@@ -158,7 +161,17 @@ export default function LiveVoiceOverlay({
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
               <span>{error}</span>
             </div>
-          ) : isListening && transcript ? (
+          ) : isListening ? (
+            <p className="text-xs text-white/60">
+              {autoSend
+                ? 'Speak naturally — pauses automatically transcribe and send.'
+                : 'Tap the stop button when you finish speaking.'}
+            </p>
+          ) : isTranscribing ? (
+            <p className="text-xs text-white/60">
+              Converting your voice with Groq Whisper…
+            </p>
+          ) : (isThinking || isSpeaking) && transcript && !replyPreview ? (
             <p className="text-base leading-relaxed text-white/90">
               &ldquo;{transcript}&rdquo;
             </p>

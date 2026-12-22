@@ -1,10 +1,57 @@
-export function getSpeechRecognitionConstructor() {
-  if (typeof window === 'undefined') return null
-  return window.SpeechRecognition || window.webkitSpeechRecognition || null
+export function isMediaRecorderSupported() {
+  return (
+    typeof window !== 'undefined' &&
+    typeof navigator !== 'undefined' &&
+    Boolean(navigator.mediaDevices?.getUserMedia) &&
+    typeof window.MediaRecorder !== 'undefined'
+  )
 }
 
-export function isSpeechRecognitionSupported() {
-  return Boolean(getSpeechRecognitionConstructor())
+export function getPreferredAudioMimeType() {
+  if (typeof window === 'undefined' || typeof window.MediaRecorder === 'undefined') {
+    return ''
+  }
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/mp4',
+  ]
+  for (const type of candidates) {
+    try {
+      if (window.MediaRecorder.isTypeSupported?.(type)) {
+        return type
+      }
+    } catch {
+      // Ignore probe error
+    }
+  }
+  return ''
+}
+
+export function getAudioFileExtension(mimeType = '') {
+  const lower = String(mimeType || '').toLowerCase()
+  if (lower.includes('ogg')) return 'ogg'
+  if (lower.includes('mp4')) return 'mp4'
+  if (lower.includes('m4a')) return 'm4a'
+  if (lower.includes('wav')) return 'wav'
+  return 'webm'
+}
+
+export function getMicrophoneErrorMessage(error) {
+  const name = error?.name || ''
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+    return 'Microphone permission denied. Please allow mic access in your device settings and try again.'
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+    return 'No microphone was detected on this device.'
+  }
+  if (name === 'NotReadableError' || name === 'TrackStartError') {
+    return 'Microphone is busy in another app. Close it and try again.'
+  }
+  if (name === 'SecurityError') {
+    return 'Microphone requires a secure context (HTTPS).'
+  }
+  return 'Unable to start microphone recording. Please try again.'
 }
 
 export function isSpeechSynthesisSupported() {

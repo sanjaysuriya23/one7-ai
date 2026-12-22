@@ -1,5 +1,8 @@
 {
   "appId": "com.sanjaysuriya.one7ai",
   "appName": "ONE7 AI",
-  "webDir": "dist"
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
 }

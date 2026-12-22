@@ -7,12 +7,17 @@ import {
   AudioLines,
   Check,
   Copy,
+  FileText,
+  Image as ImageIcon,
+  Loader2,
   Mic,
   PanelLeft,
+  Paperclip,
   Plus,
   Settings,
   Square,
   Volume2,
+  X,
 } from 'lucide-react'
 import AuthModal from './components/AuthModal'
 import ChatSidebar from './components/ChatSidebar'
@@ -50,13 +55,71 @@ import {
 } from './lib/quota'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 import {
-  getSpeechErrorMessage,
-  getSpeechRecognitionConstructor,
-  isSpeechRecognitionSupported,
+  getAudioFileExtension,
+  getMicrophoneErrorMessage,
+  getPreferredAudioMimeType,
+  isMediaRecorderSupported,
   isSpeechSynthesisSupported,
   speakText,
   stopSpeaking,
 } from './lib/voice'
+
+const DEFAULT_DOCUMENT_PROMPT = 'Analyze this file and summarize the key points.'
+const DEFAULT_IMAGE_PROMPT = 'Analyze this image and describe the key details clearly.'
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+
+function formatFileSize(bytes) {
+  const value = Number(bytes) || 0
+  if (value < 1024) return `${value} B`
+  if (value < 1024 * 1024) return `${Math.round(value / 1024)} KB`
+  return `${(value / (1024 * 1024)).toFixed(1)} MB`
+}
+
+async function compressImageIfNeeded(file) {
+  if (!file || !file.type?.startsWith('image/')) return file
+  if (file.size <= 1.8 * 1024 * 1024) return file
+
+  return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file)
+    const img = new window.Image()
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl)
+      const maxDim = 1600
+      let { width, height } = img
+      if (width > maxDim || height > maxDim) {
+        const scale = maxDim / Math.max(width, height)
+        width = Math.round(width * scale)
+        height = Math.round(height * scale)
+      }
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+      const ctx = canvas.getContext('2d')
+      if (!ctx) {
+        resolve(file)
+        return
+      }
+      ctx.drawImage(img, 0, 0, width, height)
+      canvas.toBlob(
+        (blob) => {
+          if (!blob || blob.size >= file.size) {
+            resolve(file)
+            return
+          }
+          const baseName = file.name.replace(/\.[^.]+$/, '') || 'image'
+          resolve(new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' }))
+        },
+        'image/jpeg',
+        0.84,
+      )
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl)
+      resolve(file)
+    }
+    img.src = objectUrl
+  })
+}
 
 const DEFAULT_API_BASE = import.meta.env.PROD
   ? 'https://one7-ai-api.onrender.com'
@@ -228,9 +291,9 @@ export default function App() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [quotaMap, setQuotaMap] = useState(() => loadQuotaMap('local'))
 
-  // Voice input / Live Voice / TTS state
+  // Voice input / Live Voice / TTS state (MediaRecorder + Groq Whisper)
   const [isDictating, setIsDictating] = useState(false)
-  const [interimTranscript, setInterimTranscript] = useState('')
+  const [isTranscribing, setIsTranscribing] = useState(false)
   const [voiceError, setVoiceError] = useState('')
   const [speakingMessageId, setSpeakingMessageId] = useState(null)
   const [liveVoiceOpen, setLiveVoiceOpen] = useState(false)
@@ -241,17 +304,27 @@ export default function App() {
   const [voiceAutoSend, setVoiceAutoSend] = useState(true)
   const [voiceMuted, setVoiceMuted] = useState(false)
 
+  // File & Image upload state
+  const [attachments, setAttachments] = useState([])
+  const [uploadingFileName, setUploadingFileName] = useState('')
+  const [uploadError, setUploadError] = useState('')
+
   const abortControllerRef = useRef(null)
   const textareaRef = useRef(null)
+  const fileInputRef = useRef(null)
   const messagesEndRef = useRef(null)
   const scrollContainerRef = useRef(null)
   const shouldAutoScrollRef = useRef(true)
   const userIdRef = useRef(null)
   const authSyncTokenRef = useRef(0)
 
-  const recognitionRef = useRef(null)
-  const autoSendTimerRef = useRef(null)
-  const liveTranscriptRef = useRef('')
+  const mediaRecorderRef = useRef(null)
+  const mediaStreamRef = useRef(null)
+  const audioChunksRef = useRef([])
+  const audioContextRef = useRef(null)
+  const silenceIntervalRef = useRef(null)
+  const maxRecordTimerRef = useRef(null)
+  const recordingCancelledRef = useRef(false)
   const liveVoiceOpenRef = useRef(false)
   const voiceAutoSendRef = useRef(true)
   const voiceMutedRef = useRef(false)
@@ -284,18 +357,45 @@ export default function App() {
     saveQuotaMap(user?.id || 'local', quotaMap)
   }, [quotaMap, user?.id])
 
-  // Cleanup recognition & TTS on unmount
+  const cleanupAudioResources = useCallback(() => {
+    clearInterval(silenceIntervalRef.current)
+    silenceIntervalRef.current = null
+    clearTimeout(maxRecordTimerRef.current)
+    maxRecordTimerRef.current = null
+    if (audioContextRef.current) {
+      try {
+        audioContextRef.current.close()
+      } catch {
+        // Ignore close errors
+      }
+      audioContextRef.current = null
+    }
+    if (mediaStreamRef.current) {
+      try {
+        mediaStreamRef.current.getTracks().forEach((track) => track.stop())
+      } catch {
+        // Ignore stop errors
+      }
+      mediaStreamRef.current = null
+    }
+  }, [])
+
+  // Cleanup recorder, mic stream & TTS on unmount
   useEffect(() => {
     return () => {
-      clearTimeout(autoSendTimerRef.current)
+      recordingCancelledRef.current = true
       try {
-        recognitionRef.current?.abort()
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+          mediaRecorderRef.current.stop()
+        }
       } catch {
         // Ignore cleanup errors
       }
+      mediaRecorderRef.current = null
+      cleanupAudioResources()
       stopSpeaking()
     }
-  }, [])
+  }, [cleanupAudioResources])
 
   const openAuthModal = useCallback((mode = 'signin') => {
     setAuthModalMode(mode)
@@ -344,196 +444,309 @@ export default function App() {
     setInput('')
     try {
       localStorage.removeItem(STORAGE_KEY)
-      localStorage.removeItem(ACTIVE_CHAT_KEY)
     } catch {
       // Ignore storage errors
     }
     return { deleted: true }
   }, [])
 
-  const stopRecognition = useCallback(() => {
-    clearTimeout(autoSendTimerRef.current)
-    autoSendTimerRef.current = null
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop()
-      } catch {
-        // Already stopped
+  const stopAudioRecording = useCallback(
+    ({ cancel = false } = {}) => {
+      recordingCancelledRef.current = cancel
+      clearInterval(silenceIntervalRef.current)
+      silenceIntervalRef.current = null
+      clearTimeout(maxRecordTimerRef.current)
+      maxRecordTimerRef.current = null
+      const recorder = mediaRecorderRef.current
+      if (recorder && recorder.state !== 'inactive') {
+        try {
+          recorder.stop()
+        } catch {
+          cleanupAudioResources()
+          mediaRecorderRef.current = null
+        }
+      } else {
+        cleanupAudioResources()
+        mediaRecorderRef.current = null
       }
-      recognitionRef.current = null
+    },
+    [cleanupAudioResources],
+  )
+
+  const transcribeAudioBlob = useCallback(async (blob, mimeType) => {
+    const ext = getAudioFileExtension(mimeType)
+    const formData = new FormData()
+    formData.append(
+      'file',
+      blob,
+      `recording.${ext}`,
+    )
+
+    const response = await fetch(`${API_BASE}/api/transcribe`, {
+      method: 'POST',
+      body: formData,
+    })
+
+    let data = null
+    try {
+      data = await response.json()
+    } catch {
+      data = null
     }
+
+    if (!response.ok) {
+      throw new Error(
+        data?.error || `Transcription failed (HTTP ${response.status}).`,
+      )
+    }
+
+    const text = typeof data?.text === 'string' ? data.text.trim() : ''
+    if (!text) {
+      throw new Error('No speech detected. Please speak clearly and try again.')
+    }
+    return text
   }, [])
 
-  const startLiveListening = useCallback(() => {
-    const RecognitionCtor = getSpeechRecognitionConstructor()
-    if (!RecognitionCtor) {
-      setLiveVoiceState('error')
-      setLiveVoiceError(
-        'Voice input is not supported in this browser. Try Chrome, Edge, or Android WebView.',
-      )
-      return
-    }
+  const startAudioRecording = useCallback(
+    async (mode = 'dictate') => {
+      const isLive = mode === 'live'
+      if (isLive) {
+        setLiveVoiceError('')
+        setLiveTranscript('')
+      } else {
+        setVoiceError('')
+      }
 
-    stopSpeaking()
-    setSpeakingMessageId(null)
-    stopRecognition()
-    setLiveVoiceError('')
-    setLiveTranscript('')
-    liveTranscriptRef.current = ''
-    setLiveVoiceState('listening')
+      if (!isMediaRecorderSupported()) {
+        const unsupportedMsg =
+          'Audio recording is not supported on this device or browser.'
+        if (isLive) {
+          setLiveVoiceError(unsupportedMsg)
+          setLiveVoiceState('error')
+        } else {
+          setVoiceError(unsupportedMsg)
+        }
+        return
+      }
 
-    const recognition = new RecognitionCtor()
-    recognition.lang = 'en-US'
-    recognition.continuous = true
-    recognition.interimResults = true
-    recognitionRef.current = recognition
+      stopSpeaking()
+      setSpeakingMessageId(null)
+      stopAudioRecording({ cancel: true })
+      recordingCancelledRef.current = false
+      audioChunksRef.current = []
 
-    let finalText = ''
-    let dispatched = false
-
-    const dispatchFinalTranscript = () => {
-      if (dispatched) return
-      const text = liveTranscriptRef.current.trim()
-      if (!text) return
-      dispatched = true
-      clearTimeout(autoSendTimerRef.current)
-      autoSendTimerRef.current = null
+      let stream
       try {
-        recognition.stop()
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      } catch (err) {
+        const msg = getMicrophoneErrorMessage(err)
+        if (isLive) {
+          setLiveVoiceError(msg)
+          setLiveVoiceState('error')
+        } else {
+          setVoiceError(msg)
+          setIsDictating(false)
+        }
+        return
+      }
+
+      mediaStreamRef.current = stream
+      const preferredMime = getPreferredAudioMimeType()
+      let recorder
+      try {
+        recorder = preferredMime
+          ? new window.MediaRecorder(stream, { mimeType: preferredMime })
+          : new window.MediaRecorder(stream)
       } catch {
-        // Ignore
-      }
-      recognitionRef.current = null
-      setLiveTranscript(text)
-      setLiveVoiceState('thinking')
-      sendMessageRef.current?.(text, { fromVoice: true })
-    }
-
-    recognition.onresult = (event) => {
-      let interim = ''
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
-        const result = event.results[i]
-        const phrase = result[0]?.transcript || ''
-        if (result.isFinal) {
-          finalText += (finalText ? ' ' : '') + phrase.trim()
+        cleanupAudioResources()
+        const msg = 'Unable to initialize audio recorder on this device.'
+        if (isLive) {
+          setLiveVoiceError(msg)
+          setLiveVoiceState('error')
         } else {
-          interim += phrase
+          setVoiceError(msg)
+          setIsDictating(false)
+        }
+        return
+      }
+
+      mediaRecorderRef.current = recorder
+      const resolvedMime = recorder.mimeType || preferredMime || 'audio/webm'
+
+      if (isLive) {
+        setLiveVoiceState('listening')
+      } else {
+        setIsDictating(true)
+      }
+
+      recorder.ondataavailable = (event) => {
+        if (event?.data && event.data.size > 0) {
+          audioChunksRef.current.push(event.data)
         }
       }
-      const combined = `${finalText}${finalText && interim ? ' ' : ''}${interim}`.trim()
-      liveTranscriptRef.current = combined
-      setLiveTranscript(combined)
 
-      if (voiceAutoSendRef.current && combined) {
-        clearTimeout(autoSendTimerRef.current)
-        autoSendTimerRef.current = setTimeout(dispatchFinalTranscript, 1400)
-      }
-    }
-
-    recognition.onerror = (event) => {
-      clearTimeout(autoSendTimerRef.current)
-      recognitionRef.current = null
-      const msg = getSpeechErrorMessage(event?.error)
-      if (!msg) return
-      setLiveVoiceError(msg)
-      setLiveVoiceState('error')
-    }
-
-    recognition.onend = () => {
-      if (recognitionRef.current === recognition) {
-        recognitionRef.current = null
-      }
-      if (!dispatched && liveVoiceOpenRef.current) {
-        if (liveTranscriptRef.current.trim() && voiceAutoSendRef.current) {
-          dispatchFinalTranscript()
+      recorder.onerror = () => {
+        cleanupAudioResources()
+        mediaRecorderRef.current = null
+        const msg = 'Audio recording interrupted. Please try again.'
+        if (isLive) {
+          setLiveVoiceError(msg)
+          setLiveVoiceState('error')
         } else {
-          setLiveVoiceState((prev) => (prev === 'listening' ? 'idle' : prev))
+          setVoiceError(msg)
+          setIsDictating(false)
         }
       }
-    }
 
-    try {
-      recognition.start()
-    } catch {
-      recognitionRef.current = null
-      setLiveVoiceState('error')
-      setLiveVoiceError('Unable to start microphone. Please allow mic permissions.')
-    }
-  }, [stopRecognition])
+      recorder.onstop = async () => {
+        const wasCancelled = recordingCancelledRef.current
+        const chunks = audioChunksRef.current
+        audioChunksRef.current = []
+        mediaRecorderRef.current = null
+        cleanupAudioResources()
+
+        if (wasCancelled) {
+          if (!isLive) setIsDictating(false)
+          return
+        }
+
+        const blob = new Blob(chunks, { type: resolvedMime })
+        if (!blob || blob.size < 400) {
+          const msg = 'No speech detected. Tap the mic and try again.'
+          if (isLive) {
+            setLiveVoiceError(msg)
+            setLiveVoiceState('idle')
+          } else {
+            setIsDictating(false)
+            setVoiceError(msg)
+          }
+          return
+        }
+
+        if (isLive) {
+          setLiveVoiceState('transcribing')
+        } else {
+          setIsDictating(false)
+          setIsTranscribing(true)
+        }
+
+        try {
+          const text = await transcribeAudioBlob(blob, resolvedMime)
+          if (isLive) {
+            if (!liveVoiceOpenRef.current) return
+            setLiveTranscript(text)
+            setLiveVoiceState('thinking')
+            sendMessageRef.current?.(text, { fromVoice: true })
+          } else {
+            setInput((prev) => {
+              const base = prev.trimEnd()
+              return base ? `${base} ${text}` : text
+            })
+            textareaRef.current?.focus()
+          }
+        } catch (err) {
+          const msg =
+            err instanceof Error && err.message
+              ? err.message
+              : 'Could not transcribe audio. Please try again.'
+          if (isLive) {
+            setLiveVoiceError(msg)
+            setLiveVoiceState('error')
+          } else {
+            setVoiceError(msg)
+          }
+        } finally {
+          if (!isLive) setIsTranscribing(false)
+        }
+      }
+
+      // Auto-silence detection for Live Voice mode when auto-send is enabled
+      if (isLive && voiceAutoSendRef.current) {
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext
+          if (AudioCtx) {
+            const audioCtx = new AudioCtx()
+            audioContextRef.current = audioCtx
+            const source = audioCtx.createMediaStreamSource(stream)
+            const analyser = audioCtx.createAnalyser()
+            analyser.fftSize = 512
+            source.connect(analyser)
+            const buffer = new Uint8Array(analyser.fftSize)
+            let speechStarted = false
+            let silenceSince = 0
+            const startedAt = Date.now()
+
+            silenceIntervalRef.current = setInterval(() => {
+              if (!mediaRecorderRef.current || mediaRecorderRef.current.state !== 'recording') {
+                return
+              }
+              analyser.getByteTimeDomainData(buffer)
+              let sumSquares = 0
+              for (let i = 0; i < buffer.length; i += 1) {
+                const norm = (buffer[i] - 128) / 128
+                sumSquares += norm * norm
+              }
+              const rms = Math.sqrt(sumSquares / buffer.length)
+              const now = Date.now()
+
+              if (rms > 0.028) {
+                speechStarted = true
+                silenceSince = 0
+              } else if (speechStarted) {
+                if (!silenceSince) silenceSince = now
+                if (now - silenceSince >= 1500) {
+                  stopAudioRecording({ cancel: false })
+                }
+              } else if (now - startedAt >= 12000) {
+                // Stop gracefully after 12s of complete silence
+                stopAudioRecording({ cancel: true })
+                if (liveVoiceOpenRef.current) {
+                  setLiveVoiceState('idle')
+                }
+              }
+            }, 90)
+          }
+        } catch {
+          // Proceed with manual stop if AudioContext is unavailable
+        }
+      }
+
+      // Safety cap at 60s so recording never runs indefinitely
+      maxRecordTimerRef.current = setTimeout(() => {
+        stopAudioRecording({ cancel: false })
+      }, 60000)
+
+      try {
+        recorder.start(250)
+      } catch {
+        cleanupAudioResources()
+        mediaRecorderRef.current = null
+        const msg = 'Unable to start microphone recording. Please try again.'
+        if (isLive) {
+          setLiveVoiceError(msg)
+          setLiveVoiceState('error')
+        } else {
+          setVoiceError(msg)
+          setIsDictating(false)
+        }
+      }
+    },
+    [cleanupAudioResources, stopAudioRecording, transcribeAudioBlob],
+  )
+
+  const startLiveListening = useCallback(() => {
+    startAudioRecording('live')
+  }, [startAudioRecording])
 
   const handleToggleDictation = useCallback(() => {
     setVoiceError('')
-
+    if (isTranscribing) return
     if (isDictating) {
-      stopRecognition()
-      setIsDictating(false)
-      setInterimTranscript('')
+      stopAudioRecording({ cancel: false })
       return
     }
-
-    if (!isSpeechRecognitionSupported()) {
-      setVoiceError('Voice input is not supported in this browser.')
-      return
-    }
-
-    const RecognitionCtor = getSpeechRecognitionConstructor()
-    stopSpeaking()
-    setSpeakingMessageId(null)
-    stopRecognition()
-
-    const recognition = new RecognitionCtor()
-    recognition.lang = 'en-US'
-    recognition.continuous = false
-    recognition.interimResults = true
-    recognitionRef.current = recognition
-
-    setIsDictating(true)
-    setInterimTranscript('')
-
-    recognition.onresult = (event) => {
-      let interim = ''
-      let finalChunk = ''
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
-        const phrase = event.results[i][0]?.transcript || ''
-        if (event.results[i].isFinal) {
-          finalChunk += phrase
-        } else {
-          interim += phrase
-        }
-      }
-      if (finalChunk.trim()) {
-        setInput((prev) => {
-          const base = prev.trimEnd()
-          return base ? `${base} ${finalChunk.trim()}` : finalChunk.trim()
-        })
-      }
-      setInterimTranscript(interim.trim())
-    }
-
-    recognition.onerror = (event) => {
-      const msg = getSpeechErrorMessage(event?.error)
-      if (msg) setVoiceError(msg)
-      setIsDictating(false)
-      setInterimTranscript('')
-      recognitionRef.current = null
-    }
-
-    recognition.onend = () => {
-      setIsDictating(false)
-      setInterimTranscript('')
-      if (recognitionRef.current === recognition) {
-        recognitionRef.current = null
-      }
-    }
-
-    try {
-      recognition.start()
-    } catch {
-      setIsDictating(false)
-      setVoiceError('Unable to start microphone. Check mic permission.')
-      recognitionRef.current = null
-    }
-  }, [isDictating, stopRecognition])
+    startAudioRecording('dictate')
+  }, [isDictating, isTranscribing, startAudioRecording, stopAudioRecording])
 
   const handleSpeakMessage = useCallback(
     (msgId, text) => {
@@ -559,7 +772,6 @@ export default function App() {
   const handleOpenLiveVoice = useCallback(() => {
     setVoiceError('')
     setIsDictating(false)
-    setInterimTranscript('')
     setLiveReplyPreview('')
     setLiveVoiceOpen(true)
     liveVoiceOpenRef.current = true
@@ -569,14 +781,14 @@ export default function App() {
   const handleCloseLiveVoice = useCallback(() => {
     liveVoiceOpenRef.current = false
     setLiveVoiceOpen(false)
-    stopRecognition()
+    stopAudioRecording({ cancel: true })
     stopSpeaking()
     setSpeakingMessageId(null)
     setLiveVoiceState('idle')
     setLiveTranscript('')
     setLiveReplyPreview('')
     setLiveVoiceError('')
-  }, [stopRecognition])
+  }, [stopAudioRecording])
 
   // Keep latest overlay flags in a ref so native Back button / popstate never read stale state
   useEffect(() => {
@@ -698,14 +910,11 @@ export default function App() {
 
   const handleLivePrimaryAction = useCallback(() => {
     if (liveVoiceState === 'listening') {
-      const text = liveTranscriptRef.current.trim()
-      stopRecognition()
-      if (text) {
-        setLiveVoiceState('thinking')
-        sendMessageRef.current?.(text, { fromVoice: true })
-      } else {
-        setLiveVoiceState('idle')
-      }
+      stopAudioRecording({ cancel: false })
+      return
+    }
+
+    if (liveVoiceState === 'transcribing') {
       return
     }
 
@@ -723,7 +932,7 @@ export default function App() {
     }
 
     startLiveListening()
-  }, [liveVoiceState, startLiveListening, stopRecognition])
+  }, [liveVoiceState, startLiveListening, stopAudioRecording])
 
   const activeConversation = conversations.find((c) => c.id === activeChatId) || null
   const messages = activeConversation?.messages ?? EMPTY_MESSAGES
@@ -856,10 +1065,23 @@ export default function App() {
           title: chat.title,
           model: chat.model,
           updatedAt: chat.updatedAt,
-          messages: chat.messages.map((msg) => ({
-            ...msg,
-            streaming: false,
-          })),
+          messages: chat.messages.map((msg) => {
+            const safeAttachments = Array.isArray(msg.attachments)
+              ? msg.attachments.map((att) => ({
+                  id: att.id,
+                  type: att.type,
+                  name: att.name,
+                  size: att.size,
+                  mimeType: att.mimeType,
+                  charCount: att.charCount,
+                }))
+              : undefined
+            return {
+              ...msg,
+              streaming: false,
+              ...(safeAttachments ? { attachments: safeAttachments } : {}),
+            }
+          }),
         }))
       localStorage.setItem(STORAGE_KEY, JSON.stringify(serializable))
     } catch {
@@ -1066,9 +1288,76 @@ export default function App() {
     }
     try {
       localStorage.removeItem(STORAGE_KEY)
-      localStorage.removeItem(ACTIVE_CHAT_KEY)
     } catch {
       // Ignore storage errors
+    }
+  }, [])
+
+  const handleOpenFilePicker = useCallback(() => {
+    setUploadError('')
+    fileInputRef.current?.click()
+  }, [])
+
+  const handleRemoveAttachment = useCallback((id) => {
+    setAttachments((prev) => prev.filter((item) => item.id !== id))
+    setUploadError('')
+  }, [])
+
+  const handleFileSelected = useCallback(async (event) => {
+    const rawFile = event.target.files?.[0]
+    event.target.value = ''
+    if (!rawFile) return
+
+    setUploadError('')
+    if (rawFile.size > MAX_UPLOAD_BYTES) {
+      setUploadError('File is too large. Maximum allowed size is 10 MB.')
+      return
+    }
+
+    setUploadingFileName(rawFile.name)
+    try {
+      const processedFile = await compressImageIfNeeded(rawFile)
+      const formData = new FormData()
+      formData.append('file', processedFile, processedFile.name)
+
+      const response = await fetch(`${API_BASE}/api/extract-file`, {
+        method: 'POST',
+        body: formData,
+      })
+
+      let data = null
+      try {
+        data = await response.json()
+      } catch {
+        data = null
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error || `Could not read file (HTTP ${response.status}).`,
+        )
+      }
+
+      const item = {
+        id: createId(),
+        type: data.type,
+        name: data.name || rawFile.name,
+        size: data.size ?? processedFile.size,
+        mimeType: data.mimeType,
+        dataUrl: data.dataUrl,
+        text: data.text,
+        charCount: data.charCount,
+        truncated: Boolean(data.truncated),
+      }
+      setAttachments((prev) => [...prev, item])
+    } catch (err) {
+      setUploadError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Failed to process the selected file.',
+      )
+    } finally {
+      setUploadingFileName('')
     }
   }, [])
 
@@ -1123,13 +1412,37 @@ export default function App() {
 
   const sendMessage = useCallback(
     async (rawText) => {
-      const content = rawText.trim()
-      if (!content || isStreaming) return
+      const activeAttachments = attachments
+      const hasAttachments = activeAttachments.length > 0
+      const hasImages = activeAttachments.some((item) => item.type === 'image')
+      const trimmed = String(rawText || '').trim()
+      if ((!trimmed && !hasAttachments) || isStreaming || uploadingFileName) return
+
+      const content =
+        trimmed ||
+        (hasImages && activeAttachments.every((item) => item.type === 'image')
+          ? DEFAULT_IMAGE_PROMPT
+          : DEFAULT_DOCUMENT_PROMPT)
 
       const now = Date.now()
       const activeModelMeta = getModelMeta(model)
       const currentQuota = getModelQuotaStatus(model, quotaMap, now)
-      const userMessage = createMessage('user', content)
+      const userMessageAttachments = hasAttachments
+        ? activeAttachments.map((item) => ({
+            id: item.id,
+            type: item.type,
+            name: item.name,
+            size: item.size,
+            mimeType: item.mimeType,
+            dataUrl: item.type === 'image' ? item.dataUrl : undefined,
+            charCount: item.charCount,
+          }))
+        : undefined
+      const userMessage = createMessage(
+        'user',
+        content,
+        userMessageAttachments ? { attachments: userMessageAttachments } : {},
+      )
 
       const targetChatId = activeChatId || createId()
       const existingChat = activeChatId
@@ -1181,6 +1494,7 @@ export default function App() {
           ])
         })
         setInput('')
+        setAttachments([])
         if (liveVoiceOpenRef.current) {
           setLiveVoiceError(quotaMsgText)
           setLiveVoiceState('error')
@@ -1244,6 +1558,8 @@ export default function App() {
         : null
 
       setInput('')
+      setAttachments([])
+      setUploadError('')
       setIsStreaming(true)
 
       const controller = new AbortController()
@@ -1266,6 +1582,18 @@ export default function App() {
             systemPrompt: settings.systemPrompt.trim() || DEFAULT_SYSTEM_PROMPT,
             temperature: settings.temperature,
             nickname: sanitizeNickname(nickname),
+            ...(hasAttachments
+              ? {
+                  attachments: activeAttachments.map((item) => ({
+                    type: item.type,
+                    name: item.name,
+                    size: item.size,
+                    mimeType: item.mimeType,
+                    dataUrl: item.dataUrl,
+                    text: item.text,
+                  })),
+                }
+              : {}),
           }),
           signal: controller.signal,
         })
@@ -1525,7 +1853,18 @@ export default function App() {
         setIsStreaming(false)
       }
     },
-    [activeChatId, conversations, isStreaming, model, nickname, quotaMap, settings, updateAssistantMessage],
+    [
+      activeChatId,
+      attachments,
+      conversations,
+      isStreaming,
+      model,
+      nickname,
+      quotaMap,
+      settings,
+      updateAssistantMessage,
+      uploadingFileName,
+    ],
   )
 
   useEffect(() => {
@@ -1545,7 +1884,10 @@ export default function App() {
   }
 
   const statusMeta = getStatusMeta(health)
-  const canSend = input.trim().length > 0 && !isStreaming
+  const canSend =
+    (input.trim().length > 0 || attachments.length > 0) &&
+    !isStreaming &&
+    !uploadingFileName
   const greeting = getTimeGreeting(nickname)
   const showNightPromptOnly = greeting.startsWith("What's on your mind")
 
@@ -1678,6 +2020,36 @@ export default function App() {
                         className="flex justify-end animate-fade-up"
                       >
                         <div className="max-w-[85%] rounded-2xl rounded-br-md border border-white/[0.14] bg-[#141414] px-4 py-3 text-[15px] leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-white sm:max-w-[75%]">
+                          {Array.isArray(msg.attachments) && msg.attachments.length > 0 && (
+                            <div className="mb-2 flex flex-wrap gap-1.5">
+                              {msg.attachments.map((att) => (
+                                <div
+                                  key={att.id || att.name}
+                                  className="inline-flex max-w-full items-center gap-2 rounded-lg border border-white/[0.16] bg-black px-2 py-1 text-[11px] text-white/85"
+                                >
+                                  {att.type === 'image' && att.dataUrl ? (
+                                    <img
+                                      src={att.dataUrl}
+                                      alt={att.name}
+                                      className="h-5 w-5 shrink-0 rounded object-cover"
+                                    />
+                                  ) : att.type === 'image' ? (
+                                    <ImageIcon className="h-3.5 w-3.5 shrink-0 text-white/70" />
+                                  ) : (
+                                    <FileText className="h-3.5 w-3.5 shrink-0 text-white/70" />
+                                  )}
+                                  <span className="max-w-[160px] truncate font-medium">
+                                    {att.name}
+                                  </span>
+                                  {att.size ? (
+                                    <span className="shrink-0 text-white/45">
+                                      {formatFileSize(att.size)}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              ))}
+                            </div>
+                          )}
                           {msg.content}
                         </div>
                       </div>
@@ -1819,25 +2191,124 @@ export default function App() {
         {/* Airy floating bottom composer */}
         <footer className="relative z-20 shrink-0 px-3.5 pt-2 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:px-6 sm:pb-5">
           <form onSubmit={handleSubmit} className="mx-auto w-full max-w-3xl">
-            {(isDictating || voiceError) && (
+            <input
+              ref={fileInputRef}
+              type="file"
+              onChange={handleFileSelected}
+              accept=".pdf,.docx,.txt,.md,.csv,.json,.xml,.html,.css,.js,.jsx,.ts,.tsx,.py,.java,.c,.cpp,.sql,.log,image/*"
+              className="hidden"
+            />
+
+            {/* Voice recording / transcribing / error indicator */}
+            {(isDictating || isTranscribing || voiceError) && (
               <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-white/[0.14] bg-[#0A0A0A] px-3 py-1.5 text-xs">
                 {voiceError ? (
                   <span className="flex items-center gap-1.5 text-white/85">
                     <AlertCircle className="h-3.5 w-3.5 shrink-0 text-white" />
                     <span>{voiceError}</span>
                   </span>
+                ) : isTranscribing ? (
+                  <span className="flex min-w-0 items-center gap-2 text-white/80">
+                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-white" />
+                    <span className="truncate">Transcribing with Whisper…</span>
+                  </span>
                 ) : (
-                  <span className="flex min-w-0 items-center gap-2 text-white/75">
+                  <span className="flex min-w-0 items-center gap-2 text-white/85">
                     <span className="h-2 w-2 shrink-0 rounded-full bg-white animate-pulse" />
                     <span className="truncate">
-                      {interimTranscript || 'Listening…'}
+                      Recording… Tap mic to stop &amp; transcribe
                     </span>
                   </span>
                 )}
               </div>
             )}
 
+            {/* Attachment upload preview chips & status */}
+            {(uploadingFileName || uploadError || attachments.length > 0) && (
+              <div className="mb-2 space-y-1.5">
+                {uploadError && (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.2] bg-[#0A0A0A] px-3 py-1.5 text-xs text-white/85">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0 text-white" />
+                      <span className="truncate">{uploadError}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setUploadError('')}
+                      aria-label="Dismiss upload error"
+                      className="shrink-0 text-white/50 hover:text-white"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-2">
+                  {attachments.map((att) => (
+                    <div
+                      key={att.id}
+                      className="inline-flex max-w-full items-center gap-2 rounded-xl border border-white/[0.16] bg-[#0A0A0A] py-1.5 pl-2 pr-1.5 text-xs text-white"
+                    >
+                      {att.type === 'image' && att.dataUrl ? (
+                        <img
+                          src={att.dataUrl}
+                          alt={att.name}
+                          className="h-8 w-8 shrink-0 rounded-lg border border-white/[0.1] object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.08] text-white">
+                          <FileText className="h-4 w-4" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="max-w-[160px] truncate text-xs font-medium text-white sm:max-w-[220px]">
+                          {att.name}
+                        </p>
+                        <p className="text-[10px] text-white/45">
+                          {formatFileSize(att.size)}
+                          {att.truncated ? ' · truncated' : ''}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveAttachment(att.id)}
+                        aria-label={`Remove ${att.name}`}
+                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-white/50 transition hover:bg-white/[0.12] hover:text-white"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+
+                  {uploadingFileName && (
+                    <div className="inline-flex max-w-full items-center gap-2 rounded-xl border border-white/[0.14] bg-[#0A0A0A] px-3 py-2 text-xs text-white/80">
+                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-white" />
+                      <span className="max-w-[180px] truncate">
+                        Reading {uploadingFileName}…
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="relative flex items-end gap-1.5 rounded-2xl border border-white/[0.14] bg-[#0A0A0A] p-2 shadow-[0_14px_38px_-18px_rgba(0,0,0,0.9)] transition focus-within:border-white/40 sm:gap-2">
+              {/* Attach file / image button */}
+              <button
+                type="button"
+                onClick={handleOpenFilePicker}
+                disabled={isStreaming || Boolean(uploadingFileName)}
+                title="Attach PDF, DOCX, code, text, or image"
+                aria-label="Attach file or image"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white/65 transition hover:bg-[#141414] hover:text-white active:scale-[0.95] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {uploadingFileName ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Paperclip className="h-4 w-4" />
+                )}
+              </button>
+
               <textarea
                 ref={textareaRef}
                 rows={1}
@@ -1845,23 +2316,39 @@ export default function App() {
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder="Ask anything…"
-                className="max-h-[160px] min-h-[40px] min-w-0 flex-1 resize-none bg-transparent px-2.5 py-2 text-base leading-relaxed text-white placeholder-white/40 outline-none sm:max-h-[180px] sm:px-3 sm:text-[15px]"
+                className="max-h-[160px] min-h-[40px] min-w-0 flex-1 resize-none bg-transparent px-1 py-2 text-base leading-relaxed text-white placeholder-white/40 outline-none sm:max-h-[180px] sm:px-2 sm:text-[15px]"
               />
 
-              {/* Voice dictation mic button */}
+              {/* Voice dictation mic button (MediaRecorder + Groq Whisper) */}
               <button
                 type="button"
                 onClick={handleToggleDictation}
-                disabled={isStreaming}
-                title={isDictating ? 'Stop voice input' : 'Voice input'}
-                aria-label={isDictating ? 'Stop voice input' : 'Start voice input'}
+                disabled={isStreaming || isTranscribing}
+                title={
+                  isTranscribing
+                    ? 'Transcribing audio'
+                    : isDictating
+                      ? 'Stop recording'
+                      : 'Voice input'
+                }
+                aria-label={
+                  isTranscribing
+                    ? 'Transcribing audio'
+                    : isDictating
+                      ? 'Stop voice recording'
+                      : 'Start voice recording'
+                }
                 className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition active:scale-[0.95] disabled:cursor-not-allowed disabled:opacity-40 ${
                   isDictating
-                    ? 'border border-white bg-white text-black'
+                    ? 'border border-white bg-white text-black animate-pulse'
                     : 'text-white/60 hover:bg-[#141414] hover:text-white'
                 }`}
               >
-                <Mic className="h-4 w-4" />
+                {isTranscribing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Mic className="h-4 w-4" />
+                )}
               </button>
 
               {isStreaming ? (
