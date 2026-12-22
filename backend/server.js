@@ -420,15 +420,39 @@ app.post("/api/chat", async (req, res) => {
     let emittedContentChars = 0;
 
     try {
-      const stream = await client.chat.completions.create(
-        {
-          model: target.upstreamModel,
-          messages: upstreamMessages,
-          temperature: resolvedTemperature,
-          stream: true,
-        },
-        { signal: attemptController.signal }
-      );
+      const isGroqGptOss =
+        target.provider === "groq" &&
+        /^openai\/gpt-oss-(20b|120b)$/i.test(target.upstreamModel);
+      const requestBody = {
+        model: target.upstreamModel,
+        messages: upstreamMessages,
+        temperature: resolvedTemperature,
+        stream: true,
+      };
+      if (isGroqGptOss) {
+        requestBody.reasoning_effort = "low";
+      }
+
+      let stream;
+      try {
+        stream = await client.chat.completions.create(requestBody, {
+          signal: attemptController.signal,
+        });
+      } catch (createErr) {
+        const errMsg = String(createErr?.message || createErr?.error?.message || "");
+        if (
+          isGroqGptOss &&
+          Number(createErr?.status) === 400 &&
+          /reasoning_effort/i.test(errMsg)
+        ) {
+          const { reasoning_effort: _ignored, ...bodyWithoutEffort } = requestBody;
+          stream = await client.chat.completions.create(bodyWithoutEffort, {
+            signal: attemptController.signal,
+          });
+        } else {
+          throw createErr;
+        }
+      }
 
       for await (const chunk of stream) {
         if (controller.signal.aborted || res.writableEnded) {

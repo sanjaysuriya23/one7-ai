@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Check, ChevronDown, Search, X, Zap } from 'lucide-react'
 import { getModelMeta, groupModels } from '../data/models'
 import { getModelQuotaStatus } from '../lib/quota'
@@ -14,7 +15,9 @@ export default function ModelPicker({
 }) {
   const [internalOpen, setInternalOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const containerRef = useRef(null)
+  const [popoverCoords, setPopoverCoords] = useState({ top: 72, right: 20 })
+  const triggerRef = useRef(null)
+  const desktopPanelRef = useRef(null)
   const searchInputRef = useRef(null)
 
   const open = typeof isOpen === 'boolean' ? isOpen : internalOpen
@@ -45,6 +48,22 @@ export default function ModelPicker({
     return groupModels(filtered)
   }, [models, query])
 
+  // Position desktop popover relative to trigger button
+  useEffect(() => {
+    if (!open) return
+    const updatePosition = () => {
+      if (!triggerRef.current) return
+      const rect = triggerRef.current.getBoundingClientRect()
+      setPopoverCoords({
+        top: Math.round(rect.bottom + 8),
+        right: Math.max(16, Math.round(window.innerWidth - rect.right)),
+      })
+    }
+    updatePosition()
+    window.addEventListener('resize', updatePosition)
+    return () => window.removeEventListener('resize', updatePosition)
+  }, [open])
+
   // Close on Escape
   useEffect(() => {
     if (!open) return
@@ -65,13 +84,15 @@ export default function ModelPicker({
     const handlePointerDown = (e) => {
       if (
         typeof window !== 'undefined' &&
-        window.matchMedia('(min-width: 640px)').matches &&
-        containerRef.current &&
-        !containerRef.current.contains(e.target)
+        window.matchMedia('(min-width: 640px)').matches
       ) {
-        setQuery('')
-        if (typeof onOpenChange === 'function') onOpenChange(false)
-        else setInternalOpen(false)
+        const insideTrigger = triggerRef.current?.contains(e.target)
+        const insidePanel = desktopPanelRef.current?.contains(e.target)
+        if (!insideTrigger && !insidePanel) {
+          setQuery('')
+          if (typeof onOpenChange === 'function') onOpenChange(false)
+          else setInternalOpen(false)
+        }
       }
     }
     document.addEventListener('mousedown', handlePointerDown)
@@ -120,9 +141,9 @@ export default function ModelPicker({
           type="button"
           onClick={handleClose}
           aria-label="Close model selector"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-white/60 transition hover:bg-white/[0.08] hover:text-white"
+          className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-white/70 transition hover:bg-white/[0.08] hover:text-white"
         >
-          <X className="h-4 w-4" />
+          <X className="h-5 w-5" />
         </button>
       </div>
 
@@ -182,11 +203,10 @@ export default function ModelPicker({
                         className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-3 text-left transition active:scale-[0.99] ${
                           isActive
                             ? 'border-white/30 bg-[#141414] text-white'
-                            : 'border-white/[0.06] bg-[#0D0D0D] text-white/85 hover:border-white/20 hover:bg-[#141414]'
+                            : 'border-white/[0.08] bg-[#0D0D0D] text-white/85 hover:border-white/20 hover:bg-[#141414]'
                         }`}
                       >
                         <div className="min-w-0 flex-1">
-                          {/* Single-line aligned title + pills */}
                           <div className="flex items-center justify-between gap-2">
                             <span className="truncate text-[13px] font-semibold text-white">
                               {m.label}
@@ -205,14 +225,12 @@ export default function ModelPicker({
                             </div>
                           </div>
 
-                          {/* Specialty + provider */}
                           <div className="mt-1 flex items-center gap-1.5 text-[11px] text-white/50">
                             <span className="truncate">{m.specialty}</span>
                             <span className="text-white/25">·</span>
                             <span className="shrink-0">{m.provider}</span>
                           </div>
 
-                          {/* 5-hour rolling token quota bar */}
                           <div className="mt-2 flex items-center gap-2">
                             <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/[0.1]">
                               <div
@@ -234,7 +252,6 @@ export default function ModelPicker({
                           </div>
                         </div>
 
-                        {/* Crisp white checkmark */}
                         <span
                           className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full transition ${
                             isActive ? 'bg-white text-black' : 'opacity-0'
@@ -254,56 +271,68 @@ export default function ModelPicker({
     </div>
   )
 
+  const overlay =
+    open && typeof document !== 'undefined'
+      ? createPortal(
+          <>
+            {/* Desktop anchored popover (escaped above header stacking context) */}
+            <div
+              ref={desktopPanelRef}
+              role="dialog"
+              aria-label="Choose model"
+              style={{
+                top: `${popoverCoords.top}px`,
+                right: `${popoverCoords.right}px`,
+              }}
+              className="fixed z-[9999] hidden max-h-[min(520px,78dvh)] w-[410px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-white/[0.16] bg-[#0A0A0A] shadow-[0_24px_70px_-14px_rgba(0,0,0,0.95)] sm:flex animate-fade-up"
+            >
+              {panelContent}
+            </div>
+
+            {/* Mobile opaque bottom sheet respecting status bar & nav bar */}
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Choose model"
+              className="fixed inset-0 z-[9999] flex flex-col justify-end pt-[max(1rem,env(safe-area-inset-top))] sm:hidden"
+            >
+              <div
+                onClick={handleClose}
+                className="fixed inset-0 bg-black/85"
+              />
+              <div className="relative z-10 flex max-h-full w-full flex-col overflow-hidden rounded-t-2xl border-t border-white/[0.18] bg-[#0A0A0A] pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-18px_50px_-10px_rgba(0,0,0,0.95)] animate-fade-up">
+                {panelContent}
+              </div>
+            </div>
+          </>,
+          document.body,
+        )
+      : null
+
   return (
-    <div ref={containerRef} className="relative min-w-0 flex-1 max-w-[205px] sm:max-w-[260px]">
-      {/* Trigger button — comfortable tap target (h-11 on mobile) */}
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => setOpen((prev) => !prev)}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        title={activeModel?.label || value}
-        className="flex h-11 w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-white/[0.14] bg-[#0D0D0D] px-3 text-xs font-medium text-white transition hover:border-white/30 focus:border-white/55 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 sm:h-10 sm:text-[13px]"
-      >
-        <span className="min-w-0 truncate">
-          {activeModel?.shortLabel || activeModel?.label || value}
-        </span>
-        <ChevronDown
-          className={`h-4 w-4 shrink-0 text-white/55 transition-transform duration-150 ${
-            open ? 'rotate-180' : ''
-          }`}
-        />
-      </button>
-
-      {/* Desktop anchored popover */}
-      {open && (
-        <div
-          role="dialog"
-          aria-label="Choose model"
-          className="hidden sm:flex sm:flex-col absolute top-full right-0 z-50 mt-2 max-h-[min(520px,78dvh)] w-[410px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-white/[0.16] bg-[#000000] shadow-[0_24px_70px_-14px_rgba(0,0,0,0.95)] animate-fade-up"
+    <>
+      <div className="relative min-w-0 flex-1 max-w-[205px] sm:max-w-[260px]">
+        <button
+          ref={triggerRef}
+          type="button"
+          disabled={disabled}
+          onClick={() => setOpen((prev) => !prev)}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          title={activeModel?.label || value}
+          className="flex h-11 w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-white/[0.14] bg-[#0D0D0D] px-3 text-xs font-medium text-white transition hover:border-white/30 focus:border-white/55 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 sm:h-10 sm:text-[13px]"
         >
-          {panelContent}
-        </div>
-      )}
-
-      {/* Mobile full-width bottom sheet */}
-      {open && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Choose model"
-          className="fixed inset-0 z-50 flex flex-col justify-end sm:hidden"
-        >
-          <div
-            onClick={handleClose}
-            className="fixed inset-0 bg-black/80 backdrop-blur-xs"
+          <span className="min-w-0 truncate">
+            {activeModel?.shortLabel || activeModel?.label || value}
+          </span>
+          <ChevronDown
+            className={`h-4 w-4 shrink-0 text-white/55 transition-transform duration-150 ${
+              open ? 'rotate-180' : ''
+            }`}
           />
-          <div className="relative z-10 flex max-h-[84dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-white/[0.16] bg-[#000000] pb-[env(safe-area-inset-bottom)] shadow-[0_-18px_50px_-10px_rgba(0,0,0,0.95)] animate-fade-up">
-            {panelContent}
-          </div>
-        </div>
-      )}
-    </div>
+        </button>
+      </div>
+      {overlay}
+    </>
   )
 }

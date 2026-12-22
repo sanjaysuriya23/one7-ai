@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   AlertCircle,
   CheckCircle2,
@@ -37,7 +38,7 @@ export default function AuthModal({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isOpen, onClose])
 
-  if (!isOpen) return null
+  if (!isOpen || typeof document === 'undefined') return null
 
   const switchMode = (nextMode) => {
     setMode(nextMode)
@@ -117,9 +118,9 @@ export default function AuthModal({
     }
   }
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-modal-title"
@@ -127,7 +128,7 @@ export default function AuthModal({
       {/* Backdrop */}
       <div
         onClick={handleClose}
-        className="fixed inset-0 bg-black/80 backdrop-blur-xs transition-opacity"
+        className="fixed inset-0 bg-black/85 transition-opacity"
       />
 
       {/* Panel */}
@@ -282,6 +283,7 @@ export default function AuthModal({
           </p>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

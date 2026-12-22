@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   AlertCircle,
   Brain,
@@ -57,12 +58,27 @@ export default function SettingsModal({
   onOpenAuth,
   onSignOut,
   onDeleteAccount,
+  onDeleteConfirmChange,
+  deleteConfirmOpenExternal,
 }) {
   const [confirmingClear, setConfirmingClear] = useState(false)
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const [showDeleteConfirmInternal, setShowDeleteConfirmInternal] = useState(false)
   const [deletePhrase, setDeletePhrase] = useState('')
   const [deletingAccount, setDeletingAccount] = useState(false)
   const [accountError, setAccountError] = useState('')
+
+  const showDeleteConfirm =
+    typeof deleteConfirmOpenExternal === 'boolean'
+      ? deleteConfirmOpenExternal
+      : showDeleteConfirmInternal
+
+  const setShowDeleteConfirm = (next) => {
+    if (typeof onDeleteConfirmChange === 'function') {
+      onDeleteConfirmChange(next)
+    } else {
+      setShowDeleteConfirmInternal(next)
+    }
+  }
 
   useEffect(() => {
     if (!isOpen) return
@@ -70,18 +86,19 @@ export default function SettingsModal({
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         setConfirmingClear(false)
-        setShowDeleteConfirm(false)
         setDeletePhrase('')
         setAccountError('')
+        if (typeof onDeleteConfirmChange === 'function') onDeleteConfirmChange(false)
+        else setShowDeleteConfirmInternal(false)
         onClose()
       }
     }
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, onClose])
+  }, [isOpen, onClose, onDeleteConfirmChange])
 
-  if (!isOpen) return null
+  if (!isOpen || typeof document === 'undefined') return null
 
   const isDefaultPrompt = settings.systemPrompt.trim() === defaultSystemPrompt.trim()
   const temperaturePercent = Math.min(100, Math.max(0, (settings.temperature / 1.5) * 100))
@@ -125,9 +142,9 @@ export default function SettingsModal({
     }
   }
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-modal-title"
@@ -135,11 +152,11 @@ export default function SettingsModal({
       {/* Backdrop */}
       <div
         onClick={handleClose}
-        className="fixed inset-0 bg-black/80 backdrop-blur-xs transition-opacity"
+        className="fixed inset-0 bg-black/85 transition-opacity"
       />
 
       {/* Modal panel */}
-      <div className="relative z-10 flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-white/[0.14] bg-[#0A0A0A] shadow-[0_24px_80px_-16px_rgba(0,0,0,0.9)] animate-fade-up">
+      <div className="relative z-10 flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-white/[0.14] bg-[#0A0A0A] shadow-[0_24px_80px_-16px_rgba(0,0,0,0.9)] animate-fade-up">
         {/* Header */}
         <div className="flex shrink-0 items-center justify-between border-b border-white/[0.1] px-5 py-4">
           <div className="flex items-center gap-3">
@@ -555,6 +572,7 @@ export default function SettingsModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

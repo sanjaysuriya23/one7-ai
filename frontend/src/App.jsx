@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { App as CapacitorApp } from '@capacitor/app'
+import { Capacitor } from '@capacitor/core'
 import {
   AlertCircle,
   ArrowUp,
@@ -61,8 +63,8 @@ const DEFAULT_API_BASE = import.meta.env.PROD
   : 'http://localhost:5000'
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE).replace(/\/+$/, '')
 const HEALTH_POLL_INTERVAL_MS = 10000
+const CLIENT_FETCH_TIMEOUT_MS = 55000
 const STORAGE_KEY = 'one7_ai_conversations_v1'
-const ACTIVE_CHAT_KEY = 'one7_ai_active_chat_v1'
 const SETTINGS_STORAGE_KEY = 'one7_ai_settings_v1'
 const DEFAULT_TEMPERATURE = 0.7
 const EMPTY_MESSAGES = []
@@ -127,18 +129,6 @@ function loadConversations() {
   }
 }
 
-function loadInitialActiveChatId(conversations) {
-  try {
-    const storedId = localStorage.getItem(ACTIVE_CHAT_KEY)
-    if (storedId && conversations.some((chat) => chat.id === storedId)) {
-      return storedId
-    }
-  } catch {
-    // Ignore storage read errors
-  }
-  return conversations[0]?.id ?? null
-}
-
 function loadSettings() {
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY)
@@ -198,28 +188,18 @@ function getStatusMeta(health) {
 }
 
 export default function App() {
-  const [initialData] = useState(() => {
-    const saved = loadConversations()
-    const initialActiveId = loadInitialActiveChatId(saved)
-    const initialChat = saved.find((c) => c.id === initialActiveId)
-    return {
-      conversations: saved,
-      activeChatId: initialActiveId,
-      model: initialChat?.model || DEFAULT_MODEL,
-    }
-  })
-
-  const [conversations, setConversations] = useState(initialData.conversations)
-  const [activeChatId, setActiveChatId] = useState(initialData.activeChatId)
+  const [conversations, setConversations] = useState(() => loadConversations())
+  const [activeChatId, setActiveChatId] = useState(null)
   const [settings, setSettings] = useState(() => loadSettings())
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const [authModalOpen, setAuthModalOpen] = useState(false)
   const [authModalMode, setAuthModalMode] = useState('signin')
   const [modelPickerOpen, setModelPickerOpen] = useState(false)
   const [user, setUser] = useState(null)
   const [isSyncingCloud, setIsSyncingCloud] = useState(false)
   const [input, setInput] = useState('')
-  const [model, setModel] = useState(() => getValidModelId(initialData.model))
+  const [model, setModel] = useState(() => getValidModelId(DEFAULT_MODEL))
   const [isStreaming, setIsStreaming] = useState(false)
   const [copiedId, setCopiedId] = useState(null)
   const [health, setHealth] = useState({ status: 'checking', keyConfigured: false })
@@ -255,6 +235,16 @@ export default function App() {
   const voiceAutoSendRef = useRef(true)
   const voiceMutedRef = useRef(false)
   const sendMessageRef = useRef(null)
+  const overlayStateRef = useRef({
+    deleteConfirmOpen: false,
+    authModalOpen: false,
+    modelPickerOpen: false,
+    liveVoiceOpen: false,
+    settingsOpen: false,
+    mobileSidebarOpen: false,
+  })
+  const historyMarkerActiveRef = useRef(false)
+  const suppressNextPopRef = useRef(false)
 
   useEffect(() => {
     liveVoiceOpenRef.current = liveVoiceOpen
@@ -567,6 +557,124 @@ export default function App() {
     setLiveVoiceError('')
   }, [stopRecognition])
 
+  // Keep latest overlay flags in a ref so native Back button / popstate never read stale state
+  useEffect(() => {
+    overlayStateRef.current = {
+      deleteConfirmOpen,
+      authModalOpen,
+      modelPickerOpen,
+      liveVoiceOpen,
+      settingsOpen,
+      mobileSidebarOpen,
+    }
+  }, [
+    deleteConfirmOpen,
+    authModalOpen,
+    modelPickerOpen,
+    liveVoiceOpen,
+    settingsOpen,
+    mobileSidebarOpen,
+  ])
+
+  const dismissTopOverlay = useCallback(() => {
+    const state = overlayStateRef.current
+    if (state.deleteConfirmOpen) {
+      setDeleteConfirmOpen(false)
+      return true
+    }
+    if (state.authModalOpen) {
+      setAuthModalOpen(false)
+      return true
+    }
+    if (state.modelPickerOpen) {
+      setModelPickerOpen(false)
+      return true
+    }
+    if (state.liveVoiceOpen) {
+      handleCloseLiveVoice()
+      return true
+    }
+    if (state.settingsOpen) {
+      setDeleteConfirmOpen(false)
+      setSettingsOpen(false)
+      return true
+    }
+    if (state.mobileSidebarOpen) {
+      setMobileSidebarOpen(false)
+      return true
+    }
+    return false
+  }, [handleCloseLiveVoice])
+
+  // Native Android hardware/gesture Back button navigation
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return
+    const listenerPromise = CapacitorApp.addListener('backButton', () => {
+      const closed = dismissTopOverlay()
+      if (!closed) {
+        CapacitorApp.exitApp()
+      }
+    })
+    return () => {
+      listenerPromise
+        .then((handle) => handle?.remove?.())
+        .catch(() => {})
+    }
+  }, [dismissTopOverlay])
+
+  // Mobile web / PWA history Back button sync
+  const hasAnyOverlayOpen =
+    deleteConfirmOpen ||
+    authModalOpen ||
+    modelPickerOpen ||
+    liveVoiceOpen ||
+    settingsOpen ||
+    mobileSidebarOpen
+
+  useEffect(() => {
+    if (Capacitor.isNativePlatform() || typeof window === 'undefined') return
+    if (hasAnyOverlayOpen) {
+      if (!historyMarkerActiveRef.current) {
+        window.history.pushState({ one7Overlay: true }, '')
+        historyMarkerActiveRef.current = true
+      }
+    } else if (historyMarkerActiveRef.current) {
+      historyMarkerActiveRef.current = false
+      if (window.history.state?.one7Overlay) {
+        suppressNextPopRef.current = true
+        window.history.back()
+      }
+    }
+  }, [hasAnyOverlayOpen])
+
+  useEffect(() => {
+    if (Capacitor.isNativePlatform() || typeof window === 'undefined') return
+    const handlePopState = () => {
+      if (suppressNextPopRef.current) {
+        suppressNextPopRef.current = false
+        return
+      }
+      if (!historyMarkerActiveRef.current) return
+      const state = overlayStateRef.current
+      const openCount =
+        Number(state.deleteConfirmOpen) +
+        Number(state.authModalOpen) +
+        Number(state.modelPickerOpen) +
+        Number(state.liveVoiceOpen) +
+        Number(state.settingsOpen) +
+        Number(state.mobileSidebarOpen)
+      const closed = dismissTopOverlay()
+      if (closed && openCount > 1) {
+        window.history.pushState({ one7Overlay: true }, '')
+        historyMarkerActiveRef.current = true
+      } else {
+        historyMarkerActiveRef.current = false
+      }
+    }
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [dismissTopOverlay])
+
   const handleLivePrimaryAction = useCallback(() => {
     if (liveVoiceState === 'listening') {
       const text = liveTranscriptRef.current.trim()
@@ -617,6 +725,11 @@ export default function App() {
 
     if (nextUserId && isSupabaseConfigured && supabase) {
       setIsSyncingCloud(true)
+      // If switching between two different signed-in accounts, start on a clean chat
+      if (previousUserId && previousUserId !== nextUserId) {
+        setActiveChatId(null)
+        setModel(DEFAULT_MODEL)
+      }
       fetchCloudConversations(nextUserId)
         .then(({ data, error }) => {
           if (authSyncTokenRef.current !== syncToken) return
@@ -630,12 +743,8 @@ export default function App() {
               model: getValidModelId(chat.model),
             })),
           )
+          // Populate sidebar only — never auto-switch away from the fresh chat on cold launch
           setConversations(normalized)
-          const firstChat = normalized[0] ?? null
-          setActiveChatId(firstChat?.id ?? null)
-          if (firstChat?.model) {
-            setModel(firstChat.model)
-          }
         })
         .finally(() => {
           if (authSyncTokenRef.current === syncToken) {
@@ -645,13 +754,13 @@ export default function App() {
       return
     }
 
-    // Signed out: restore localStorage conversations cleanly
+    // Signed out: restore localStorage conversations for the sidebar only (stay on fresh chat)
     const localChats = loadConversations()
-    const localActiveId = loadInitialActiveChatId(localChats)
-    const localActiveChat = localChats.find((c) => c.id === localActiveId)
     setConversations(localChats)
-    setActiveChatId(localActiveId)
-    setModel(localActiveChat?.model || DEFAULT_MODEL)
+    if (previousUserId) {
+      setActiveChatId(null)
+      setModel(DEFAULT_MODEL)
+    }
     setIsSyncingCloud(false)
   }, [])
 
@@ -700,20 +809,6 @@ export default function App() {
       // Ignore storage quota or private-mode errors
     }
   }, [conversations, user])
-
-  // Persist active conversation id when signed out
-  useEffect(() => {
-    if (user) return
-    try {
-      if (activeChatId) {
-        localStorage.setItem(ACTIVE_CHAT_KEY, activeChatId)
-      } else {
-        localStorage.removeItem(ACTIVE_CHAT_KEY)
-      }
-    } catch {
-      // Ignore storage errors
-    }
-  }, [activeChatId, user])
 
   // Persist user settings to localStorage
   useEffect(() => {
@@ -1083,6 +1178,11 @@ export default function App() {
 
       const controller = new AbortController()
       abortControllerRef.current = controller
+      let clientTimedOut = false
+      const clientTimeoutId = setTimeout(() => {
+        clientTimedOut = true
+        controller.abort()
+      }, CLIENT_FETCH_TIMEOUT_MS)
       let accumulated = ''
       let modelUsed = model
 
@@ -1098,6 +1198,7 @@ export default function App() {
           }),
           signal: controller.signal,
         })
+        clearTimeout(clientTimeoutId)
 
         if (!response.ok) {
           let errData = null
@@ -1292,7 +1393,7 @@ export default function App() {
           }
         }
       } catch (err) {
-        if (err?.name === 'AbortError') {
+        if (err?.name === 'AbortError' && !clientTimedOut) {
           setConversations((prev) =>
             prev.map((chat) => {
               if (chat.id !== targetChatId) return chat
@@ -1328,8 +1429,9 @@ export default function App() {
           return
         }
 
-        const errorMessage =
-          err instanceof Error && err.message
+        const errorMessage = clientTimedOut
+          ? 'The server took too long to respond (it may be waking up from sleep). Please try again in a moment.'
+          : err instanceof Error && err.message
             ? err.message
             : 'Unable to reach the ONE7 AI backend.'
 
@@ -1345,6 +1447,7 @@ export default function App() {
           setLiveVoiceState('error')
         }
       } finally {
+        clearTimeout(clientTimeoutId)
         if (abortControllerRef.current === controller) {
           abortControllerRef.current = null
         }
@@ -1734,7 +1837,12 @@ export default function App() {
         user={user}
         isSupabaseConfigured={isSupabaseConfigured}
         isCloudSynced={Boolean(user)}
-        onClose={() => setSettingsOpen(false)}
+        deleteConfirmOpenExternal={deleteConfirmOpen}
+        onDeleteConfirmChange={setDeleteConfirmOpen}
+        onClose={() => {
+          setDeleteConfirmOpen(false)
+          setSettingsOpen(false)
+        }}
         onUpdateSettings={handleUpdateSettings}
         onSelectAgent={handleSelectAgent}
         onClearAllChats={handleClearAllChats}
