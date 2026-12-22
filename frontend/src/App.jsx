@@ -26,7 +26,7 @@ import {
 import {
   DEFAULT_MODEL,
   MODELS,
-  fetchLiveFreeModels,
+  getModelMeta,
   getValidModelId,
 } from './data/models'
 import {
@@ -37,6 +37,15 @@ import {
   updateCloudConversation,
   upsertCloudConversation,
 } from './lib/chatSync'
+import {
+  applyModelExhausted,
+  applyModelUsage,
+  buildQuotaExhaustedMessage,
+  estimateTokens,
+  getModelQuotaStatus,
+  loadQuotaMap,
+  saveQuotaMap,
+} from './lib/quota'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 import {
   getSpeechErrorMessage,
@@ -179,7 +188,7 @@ function getStatusMeta(health) {
   if (!health.keyConfigured) {
     return {
       dotClass: 'bg-white/60',
-      title: 'Backend online, but OPENROUTER_API_KEY is not set',
+      title: 'Backend online, but no AI provider API key is set',
     }
   }
   return {
@@ -205,20 +214,18 @@ export default function App() {
   const [settings, setSettings] = useState(() => loadSettings())
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [authModalOpen, setAuthModalOpen] = useState(false)
+  const [authModalMode, setAuthModalMode] = useState('signin')
+  const [modelPickerOpen, setModelPickerOpen] = useState(false)
   const [user, setUser] = useState(null)
   const [isSyncingCloud, setIsSyncingCloud] = useState(false)
   const [input, setInput] = useState('')
-  const [model, setModel] = useState(initialData.model)
+  const [model, setModel] = useState(() => getValidModelId(initialData.model))
   const [isStreaming, setIsStreaming] = useState(false)
   const [copiedId, setCopiedId] = useState(null)
   const [health, setHealth] = useState({ status: 'checking', keyConfigured: false })
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
-
-  // Live free model catalog
-  const [modelsCatalog, setModelsCatalog] = useState(MODELS)
-  const [isSyncingModels, setIsSyncingModels] = useState(false)
-  const [modelsSyncedLive, setModelsSyncedLive] = useState(false)
+  const [quotaMap, setQuotaMap] = useState(() => loadQuotaMap('local'))
 
   // Voice input / Live Voice / TTS state
   const [isDictating, setIsDictating] = useState(false)
@@ -261,18 +268,10 @@ export default function App() {
     voiceMutedRef.current = voiceMuted
   }, [voiceMuted])
 
-  // Sync live free models from backend / OpenRouter on mount
+  // Persist 5-hour rolling token quota map per user/browser
   useEffect(() => {
-    let active = true
-    fetchLiveFreeModels(API_BASE).then((result) => {
-      if (!active) return
-      setModelsCatalog(result.models)
-      setModelsSyncedLive(result.synced)
-    })
-    return () => {
-      active = false
-    }
-  }, [])
+    saveQuotaMap(user?.id || 'local', quotaMap)
+  }, [quotaMap, user?.id])
 
   // Cleanup recognition & TTS on unmount
   useEffect(() => {
@@ -287,15 +286,58 @@ export default function App() {
     }
   }, [])
 
-  const handleRefreshModels = useCallback(async () => {
-    setIsSyncingModels(true)
-    try {
-      const result = await fetchLiveFreeModels(API_BASE)
-      setModelsCatalog(result.models)
-      setModelsSyncedLive(result.synced)
-    } finally {
-      setIsSyncingModels(false)
+  const openAuthModal = useCallback((mode = 'signin') => {
+    setAuthModalMode(mode)
+    setMobileSidebarOpen(false)
+    setAuthModalOpen(true)
+  }, [])
+
+  const handleDeleteAccount = useCallback(async () => {
+    if (!supabase) {
+      return { error: 'Supabase is not configured in this build.' }
     }
+    const { data: sessionData } = await supabase.auth.getSession()
+    const accessToken = sessionData?.session?.access_token
+    if (!accessToken) {
+      return { error: 'Your session expired. Please sign in again.' }
+    }
+
+    const res = await fetch(`${API_BASE}/api/account`, {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    })
+
+    let payload = null
+    try {
+      payload = await res.json()
+    } catch {
+      payload = null
+    }
+
+    if (!res.ok) {
+      return {
+        error:
+          payload?.error ||
+          `Unable to delete account (HTTP ${res.status}).`,
+      }
+    }
+
+    abortControllerRef.current?.abort()
+    abortControllerRef.current = null
+    setIsStreaming(false)
+    await supabase.auth.signOut()
+    setConversations([])
+    setActiveChatId(null)
+    setInput('')
+    try {
+      localStorage.removeItem(STORAGE_KEY)
+      localStorage.removeItem(ACTIVE_CHAT_KEY)
+    } catch {
+      // Ignore storage errors
+    }
+    return { deleted: true }
   }, [])
 
   const stopRecognition = useCallback(() => {
@@ -566,6 +608,7 @@ export default function App() {
     if (nextUserId === previousUserId) return
 
     userIdRef.current = nextUserId
+    setQuotaMap(loadQuotaMap(nextUserId || 'local'))
     const syncToken = ++authSyncTokenRef.current
 
     abortControllerRef.current?.abort()
@@ -919,8 +962,9 @@ export default function App() {
       if (!content || isStreaming) return
 
       const now = Date.now()
+      const activeModelMeta = getModelMeta(model)
+      const currentQuota = getModelQuotaStatus(model, quotaMap, now)
       const userMessage = createMessage('user', content)
-      const assistantMessage = createMessage('assistant', '', { streaming: true })
 
       const targetChatId = activeChatId || createId()
       const existingChat = activeChatId
@@ -932,6 +976,54 @@ export default function App() {
           ? existingChat.title
           : buildChatTitle(content)
       const syncUserId = userIdRef.current
+
+      // 5-hour rolling client-side quota check
+      if (currentQuota.exhausted) {
+        const quotaMsgText = buildQuotaExhaustedMessage(
+          activeModelMeta?.label || model,
+          currentQuota.resetLabel,
+        )
+        const quotaReply = createMessage('assistant', quotaMsgText, {
+          isQuotaNotice: true,
+        })
+        shouldAutoScrollRef.current = true
+        setActiveChatId(targetChatId)
+        setConversations((prev) => {
+          if (existingChat) {
+            return sortConversations(
+              prev.map((chat) =>
+                chat.id === targetChatId
+                  ? {
+                      ...chat,
+                      model,
+                      title: conversationTitle,
+                      updatedAt: now,
+                      messages: [...chat.messages, userMessage, quotaReply],
+                    }
+                  : chat,
+              ),
+            )
+          }
+          return sortConversations([
+            {
+              id: targetChatId,
+              title: conversationTitle,
+              model,
+              updatedAt: now,
+              messages: [userMessage, quotaReply],
+            },
+            ...prev,
+          ])
+        })
+        setInput('')
+        if (liveVoiceOpenRef.current) {
+          setLiveVoiceError(quotaMsgText)
+          setLiveVoiceState('error')
+        }
+        return
+      }
+
+      const assistantMessage = createMessage('assistant', '', { streaming: true })
 
       const historyPayload = [
         ...priorMessages
@@ -992,6 +1084,7 @@ export default function App() {
       const controller = new AbortController()
       abortControllerRef.current = controller
       let accumulated = ''
+      let modelUsed = model
 
       try {
         const response = await fetch(`${API_BASE}/api/chat`, {
@@ -1007,12 +1100,40 @@ export default function App() {
         })
 
         if (!response.ok) {
+          let errData = null
           let errorText = `Request failed (HTTP ${response.status})`
           try {
-            const errData = await response.json()
+            errData = await response.json()
             if (errData?.error) errorText = errData.error
           } catch {
             if (response.statusText) errorText = `${errorText}: ${response.statusText}`
+          }
+
+          const isQuotaLimit =
+            errData?.code === 'TOKEN_LIMIT_REACHED' ||
+            errData?.code === 'RATE_LIMITED' ||
+            response.status === 429
+
+          if (isQuotaLimit) {
+            const resetSec = Number(errData?.resetInSeconds) || 60
+            setQuotaMap((prev) => applyModelExhausted(prev, model, resetSec))
+            const friendlyQuota = buildQuotaExhaustedMessage(
+              activeModelMeta?.label || model,
+              resetSec >= 3600
+                ? `${Math.floor(resetSec / 3600)}h ${Math.ceil((resetSec % 3600) / 60)}m`
+                : `${Math.max(1, Math.ceil(resetSec / 60))}m`,
+            )
+            updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
+              ...msg,
+              streaming: false,
+              isQuotaNotice: true,
+              content: friendlyQuota,
+            }))
+            if (liveVoiceOpenRef.current) {
+              setLiveVoiceError(friendlyQuota)
+              setLiveVoiceState('error')
+            }
+            return
           }
 
           updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
@@ -1063,6 +1184,10 @@ export default function App() {
               parsed = JSON.parse(data)
             } catch {
               continue
+            }
+
+            if (parsed?.meta?.modelUsed) {
+              modelUsed = parsed.meta.modelUsed
             }
 
             if (parsed?.error) {
@@ -1122,6 +1247,10 @@ export default function App() {
           }
         } else {
           const finalContent = accumulated || 'No response received from the model.'
+          if (accumulated) {
+            const usedTokens = estimateTokens(content) + estimateTokens(accumulated)
+            setQuotaMap((prev) => applyModelUsage(prev, modelUsed, usedTokens))
+          }
           updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
             ...msg,
             streaming: false,
@@ -1222,7 +1351,7 @@ export default function App() {
         setIsStreaming(false)
       }
     },
-    [activeChatId, conversations, isStreaming, model, settings, updateAssistantMessage],
+    [activeChatId, conversations, isStreaming, model, quotaMap, settings, updateAssistantMessage],
   )
 
   useEffect(() => {
@@ -1261,28 +1390,25 @@ export default function App() {
         onSelectChat={handleSelectChat}
         onNewChat={handleNewChat}
         onDeleteChat={handleDeleteChat}
-        onOpenAuth={() => {
-          setMobileSidebarOpen(false)
-          setAuthModalOpen(true)
-        }}
+        onOpenAuth={() => openAuthModal('signin')}
         onSignOut={handleSignOut}
       />
 
       {/* Main chat shell */}
       <div className="relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden bg-[#000000]">
-        {/* Ultra-clean top header */}
-        <header className="relative z-20 shrink-0 border-b border-white/[0.1] bg-[#000000]/85 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
-          <div className="flex h-14 items-center justify-between gap-2 px-3 sm:px-5">
+        {/* Spacious mobile-friendly top header (min 64px, 44x44 tap targets) */}
+        <header className="relative z-20 shrink-0 border-b border-white/[0.1] bg-[#000000]/90 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
+          <div className="flex min-h-[64px] items-center justify-between gap-2 px-3 sm:px-5">
             <div className="flex min-w-0 shrink-0 items-center gap-2 sm:gap-2.5">
-              {/* Sidebar toggle */}
+              {/* Sidebar toggle (44x44 tap target) */}
               <button
                 type="button"
                 onClick={handleToggleSidebar}
                 title="Toggle chat history"
                 aria-label="Toggle chat history sidebar"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white/65 transition hover:bg-[#141414] hover:text-white active:scale-[0.97]"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white/80 transition hover:bg-[#141414] hover:text-white active:scale-[0.95]"
               >
-                <PanelLeft className="h-4 w-4" />
+                <PanelLeft className="h-[22px] w-[22px]" />
               </button>
 
               <div
@@ -1293,7 +1419,7 @@ export default function App() {
                 <img
                   src="/logo.png"
                   alt="ONE7 AI"
-                  className="block h-6 w-6 shrink-0 rounded-md bg-black object-cover ring-1 ring-white/[0.14]"
+                  className="hidden h-7 w-7 shrink-0 rounded-lg bg-black object-cover ring-1 ring-white/[0.14] sm:block"
                 />
                 <span className="hidden text-sm font-semibold tracking-[0.12em] text-white sm:inline">
                   ONE7 <span className="text-white/55">AI</span>
@@ -1309,38 +1435,38 @@ export default function App() {
             </div>
 
             <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 sm:gap-2">
-              {/* Responsive Model selector */}
+              {/* Custom B&W Model Selector (Bottom sheet on mobile, popover on desktop) */}
               <ModelPicker
-                models={modelsCatalog}
+                models={MODELS}
                 value={model}
                 disabled={isStreaming}
-                isSyncing={isSyncingModels}
-                syncedLive={modelsSyncedLive}
+                quotaMap={quotaMap}
+                isOpen={modelPickerOpen}
+                onOpenChange={setModelPickerOpen}
                 onChange={handleModelChange}
-                onRefresh={handleRefreshModels}
               />
 
-              {/* Settings button */}
+              {/* Settings button (44x44 tap target) */}
               <button
                 type="button"
                 onClick={() => setSettingsOpen(true)}
                 title="Settings"
                 aria-label="Open settings"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white/65 transition hover:bg-[#141414] hover:text-white active:scale-[0.97]"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white/80 transition hover:bg-[#141414] hover:text-white active:scale-[0.95]"
               >
-                <Settings className="h-4 w-4" />
+                <Settings className="h-[21px] w-[21px]" />
               </button>
 
-              {/* New Chat button */}
+              {/* New Chat button (44x44 tap target on mobile) */}
               <button
                 type="button"
                 onClick={handleNewChat}
                 title="New Chat"
                 aria-label="Start new chat"
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-white px-2.5 text-xs font-semibold text-black transition hover:bg-white/85 active:scale-[0.97] sm:px-3"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-white text-black transition hover:bg-white/85 active:scale-[0.95] sm:h-10 sm:w-auto sm:px-3.5"
               >
-                <Plus className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">New</span>
+                <Plus className="h-[21px] w-[21px] stroke-[2.25] sm:h-4 sm:w-4" />
+                <span className="hidden text-xs font-semibold sm:inline">New</span>
               </button>
             </div>
           </div>
@@ -1379,6 +1505,33 @@ export default function App() {
                       >
                         <div className="max-w-[85%] rounded-2xl rounded-br-md border border-white/[0.14] bg-[#141414] px-4 py-3 text-[15px] leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-white sm:max-w-[75%]">
                           {msg.content}
+                        </div>
+                      </div>
+                    )
+                  }
+
+                  if (msg.isQuotaNotice) {
+                    return (
+                      <div
+                        key={msg.id}
+                        className="flex items-start gap-3 animate-fade-up"
+                      >
+                        <img
+                          src="/logo.png"
+                          alt="ONE7 AI"
+                          className="mt-0.5 h-7 w-7 shrink-0 rounded-lg bg-black object-cover ring-1 ring-white/[0.14]"
+                        />
+                        <div className="max-w-[88%] rounded-2xl border border-white/[0.2] bg-[#0D0D0D] px-4 py-3.5 text-sm leading-relaxed text-white sm:max-w-[80%]">
+                          <p className="whitespace-pre-wrap break-words text-white/90">
+                            {msg.content}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setModelPickerOpen(true)}
+                            className="mt-3 inline-flex h-9 items-center justify-center rounded-xl bg-white px-4 text-xs font-semibold text-black transition hover:bg-white/85 active:scale-[0.97]"
+                          >
+                            Switch Model
+                          </button>
                         </div>
                       </div>
                     )
@@ -1578,16 +1731,23 @@ export default function App() {
         settings={settings}
         defaultSystemPrompt={DEFAULT_SYSTEM_PROMPT}
         conversationCount={conversations.filter((c) => c.messages.length > 0).length}
+        user={user}
+        isSupabaseConfigured={isSupabaseConfigured}
         isCloudSynced={Boolean(user)}
         onClose={() => setSettingsOpen(false)}
         onUpdateSettings={handleUpdateSettings}
         onSelectAgent={handleSelectAgent}
         onClearAllChats={handleClearAllChats}
+        onOpenAuth={openAuthModal}
+        onSignOut={handleSignOut}
+        onDeleteAccount={handleDeleteAccount}
       />
 
       {/* Supabase Auth modal */}
       <AuthModal
+        key={authModalMode}
         isOpen={authModalOpen}
+        initialMode={authModalMode}
         onClose={() => setAuthModalOpen(false)}
       />
 

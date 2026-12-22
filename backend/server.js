@@ -2,40 +2,132 @@ import "dotenv/config";
 import cors from "cors";
 import express from "express";
 import OpenAI from "openai";
+import { createClient } from "@supabase/supabase-js";
 
 const app = express();
 const PORT = Number(process.env.PORT) || 5000;
-const FALLBACK_MODEL = "openrouter/free";
+const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
+const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+const FIRST_TOKEN_TIMEOUT_MS = 15000;
 const MAX_HISTORY_MESSAGES = 20;
-const FIRST_TOKEN_TIMEOUT_MS = 35000;
+const DEFAULT_OPENROUTER_MODEL = "nvidia/nemotron-3.5-super-vl:free";
+const FALLBACK_CHAIN = [
+  "nvidia/nemotron-3.5-super-vl:free",
+  "liquid/lfm-3-1.7b:free",
+  "openrouter/free",
+];
 const SYSTEM_PROMPT =
   "You are ONE7 AI, a concise, capable, and helpful AI assistant. Respond clearly using clean Markdown when appropriate.";
+const NO_TOOL_CALL_INSTRUCTION =
+  "Do not output <tool_call> tags or invoke any tools/functions; respond directly in plain text/markdown only.";
+
 const RATE_LIMIT_ERROR_MESSAGE =
-  "This free model is currently rate-limited (per-minute or daily cap). Please wait a moment and try again, or switch to another free model from the dropdown.";
-const TIMEOUT_ERROR_MESSAGE =
-  "The selected model took too long to respond and timed out. Please try again or switch to another free model from the dropdown.";
+  "This model is temporarily rate-limited. Please wait a moment or switch to another model from the selector.";
+const TOKEN_LIMIT_ERROR_MESSAGE =
+  "Your token quota for this model has been reached. Please switch to another available model to continue chatting.";
+const MODEL_UNAVAILABLE_MESSAGE =
+  "The selected model is temporarily unavailable or returned no content. Please try another model from the selector.";
 
 app.use(cors());
 app.use(express.json({ limit: "2mb" }));
 
-let cachedClient = null;
-let cachedApiKey = null;
+let cachedOpenRouterClient = null;
+let cachedOpenRouterKey = null;
+let cachedGroqClient = null;
+let cachedGroqKey = null;
+let cachedSupabaseAdmin = null;
+let cachedSupabaseAdminSig = null;
 
 function getOpenRouterClient() {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
-  if (!apiKey) {
-    return null;
-  }
-
-  if (!cachedClient || cachedApiKey !== apiKey) {
-    cachedClient = new OpenAI({
-      baseURL: "https://openrouter.ai/api/v1",
+  if (!apiKey) return null;
+  if (!cachedOpenRouterClient || cachedOpenRouterKey !== apiKey) {
+    cachedOpenRouterClient = new OpenAI({
+      baseURL: OPENROUTER_BASE_URL,
       apiKey,
     });
-    cachedApiKey = apiKey;
+    cachedOpenRouterKey = apiKey;
+  }
+  return cachedOpenRouterClient;
+}
+
+function getGroqClient() {
+  const apiKey = process.env.GROQ_API_KEY?.trim();
+  if (!apiKey) return null;
+  if (!cachedGroqClient || cachedGroqKey !== apiKey) {
+    cachedGroqClient = new OpenAI({
+      baseURL: GROQ_BASE_URL,
+      apiKey,
+    });
+    cachedGroqKey = apiKey;
+  }
+  return cachedGroqClient;
+}
+
+function getSupabaseAdminClient() {
+  const url = process.env.SUPABASE_URL?.trim() || process.env.VITE_SUPABASE_URL?.trim();
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!url || !serviceKey) return null;
+  const sig = `${url}|${serviceKey.slice(0, 8)}`;
+  if (!cachedSupabaseAdmin || cachedSupabaseAdminSig !== sig) {
+    cachedSupabaseAdmin = createClient(url, serviceKey, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
+    });
+    cachedSupabaseAdminSig = sig;
+  }
+  return cachedSupabaseAdmin;
+}
+
+function resolveProviderAndModel(rawModel) {
+  const modelId = String(rawModel || "").trim();
+  if (modelId.startsWith("groq:")) {
+    return {
+      provider: "groq",
+      fullId: modelId,
+      upstreamModel: modelId.slice("groq:".length),
+    };
+  }
+  if (modelId.startsWith("openrouter:")) {
+    const clean = modelId.slice("openrouter:".length);
+    return {
+      provider: "openrouter",
+      fullId: clean,
+      upstreamModel: clean,
+    };
+  }
+  return {
+    provider: "openrouter",
+    fullId: modelId || DEFAULT_OPENROUTER_MODEL,
+    upstreamModel: modelId || DEFAULT_OPENROUTER_MODEL,
+  };
+}
+
+function getClientForProvider(provider) {
+  return provider === "groq" ? getGroqClient() : getOpenRouterClient();
+}
+
+function buildAttemptSequence(requestedModel) {
+  const primary = resolveProviderAndModel(requestedModel);
+  const attempts = [];
+  const seen = new Set();
+
+  const addAttempt = (id) => {
+    const resolved = resolveProviderAndModel(id);
+    if (seen.has(resolved.fullId)) return;
+    if (!getClientForProvider(resolved.provider)) return;
+    seen.add(resolved.fullId);
+    attempts.push(resolved);
+  };
+
+  addAttempt(primary.fullId);
+  for (const fallback of FALLBACK_CHAIN) {
+    addAttempt(fallback);
   }
 
-  return cachedClient;
+  return { primary, attempts };
 }
 
 function formatIstDateTime(date = new Date()) {
@@ -53,154 +145,180 @@ function formatIstDateTime(date = new Date()) {
   return `${formatted.replace(" at ", ", ")} IST`;
 }
 
-function isTimeoutError(error) {
-  return (
+function parseResetSeconds(error) {
+  const retryAfter =
+    error?.headers?.["retry-after"] ??
+    error?.headers?.get?.("retry-after") ??
+    error?.response?.headers?.get?.("retry-after");
+  if (retryAfter !== undefined && retryAfter !== null) {
+    const numeric = Number(retryAfter);
+    if (Number.isFinite(numeric) && numeric > 0) {
+      return Math.ceil(numeric);
+    }
+  }
+
+  const msg = String(error?.message || error?.error?.message || "");
+  const match = /try again in\s+(\d+(?:\.\d+)?)\s*(s|sec|second|m|min|minute|h|hr|hour)/i.exec(
+    msg
+  );
+  if (match) {
+    const value = Number(match[1]);
+    const unit = match[2].toLowerCase();
+    if (unit.startsWith("h")) return Math.ceil(value * 3600);
+    if (unit.startsWith("m")) return Math.ceil(value * 60);
+    return Math.ceil(value);
+  }
+  return 60;
+}
+
+function classifyError(error) {
+  const status = Number(error?.status ?? error?.code ?? error?.error?.code);
+  const message = String(error?.message || error?.error?.message || "");
+  const lower = message.toLowerCase();
+
+  if (
+    error?.code === "TOKEN_LIMIT_REACHED" ||
+    /token.*limit|quota.*exceed|insufficient_quota|tokens per/i.test(lower)
+  ) {
+    return {
+      code: "TOKEN_LIMIT_REACHED",
+      status: 429,
+      resetInSeconds: parseResetSeconds(error),
+      message: TOKEN_LIMIT_ERROR_MESSAGE,
+      retryable: true,
+    };
+  }
+
+  if (status === 429 || /\b429\b|rate.?limit/i.test(lower)) {
+    return {
+      code: "RATE_LIMITED",
+      status: 429,
+      resetInSeconds: parseResetSeconds(error),
+      message: RATE_LIMIT_ERROR_MESSAGE,
+      retryable: true,
+    };
+  }
+
+  const isTimeout =
     error?.code === "ETIMEDOUT" ||
     error?.name === "TimeoutError" ||
     error?.name === "APIConnectionTimeoutError" ||
-    /timeout|timed out/i.test(String(error?.message || ""))
-  );
-}
+    /timeout|timed out/i.test(lower);
 
-function isRetryableProviderError(error) {
-  if (isTimeoutError(error)) {
-    return true;
+  const isEmpty = error?.code === "EMPTY_COMPLETION";
+
+  if (
+    isTimeout ||
+    isEmpty ||
+    status === 404 ||
+    status === 408 ||
+    (status >= 500 && status < 600) ||
+    /provider returned error|temporarily unavailable|overloaded|model.*not found|does not exist/i.test(
+      lower
+    )
+  ) {
+    return {
+      code: "MODEL_UNAVAILABLE",
+      status: isTimeout ? 504 : 503,
+      resetInSeconds: 0,
+      message: MODEL_UNAVAILABLE_MESSAGE,
+      retryable: true,
+    };
   }
-  const status = Number(error?.status ?? error?.code ?? error?.error?.code);
-  if (status === 429 || status === 408 || (status >= 500 && status < 600)) {
-    return true;
-  }
 
-  const message = String(error?.message || error?.error?.message || "");
-  return /\b429\b|\b408\b|rate.?limit|provider returned error|temporarily unavailable|overloaded/i.test(
-    message
-  );
-}
-
-const MODELS_CACHE_TTL_MS = 10 * 60 * 1000;
-const UTILITY_MODEL_PATTERN =
-  /embed|rerank|guard|moderat|whisper|tts|lyria|audio-only|ocr/i;
-let cachedFreeModels = null;
-let cachedFreeModelsAt = 0;
-
-function formatContextLabel(length) {
-  const num = Number(length);
-  if (!Number.isFinite(num) || num <= 0) return "";
-  if (num >= 1_000_000) return `${Math.round(num / 1_000_000)}M`;
-  if (num >= 1000) return `${Math.round(num / 1000)}K`;
-  return String(num);
-}
-
-function formatProviderName(modelId) {
-  const raw = String(modelId || "")
-    .replace(/^~/, "")
-    .split("/")[0];
-  if (!raw) return "OpenRouter";
-  const map = {
-    openrouter: "OpenRouter",
-    "z-ai": "Z.ai",
-    nvidia: "NVIDIA",
-    google: "Google",
-    recursive: "Recursive",
-    liquid: "LiquidAI",
-    "prime-intellect": "Prime Intellect",
-    scaledown: "ScaleDown",
-    "meta-llama": "Meta",
-    deepseek: "DeepSeek",
-    qwen: "Qwen",
-    mistralai: "Mistral",
-  };
-  return map[raw.toLowerCase()] || raw;
-}
-
-function normalizeLiveModel(entry) {
-  const id = String(entry?.id || "").trim();
-  const contextLength = Number(entry?.context_length) || 0;
-  const cleanName = String(entry?.name || id)
-    .replace(/^[^:]+:\s*/, "")
-    .replace(/\s*\(free\)\s*$/i, "")
-    .trim();
-  const context = formatContextLabel(contextLength);
   return {
-    id,
-    label: context ? `${cleanName} (${context})` : cleanName,
-    shortLabel: cleanName,
-    provider: formatProviderName(id),
-    contextLength,
-    context,
-    group: "Live Free Models",
+    code: "MODEL_UNAVAILABLE",
+    status: Number.isInteger(status) && status >= 400 && status < 600 ? status : 500,
+    resetInSeconds: 0,
+    message: message || MODEL_UNAVAILABLE_MESSAGE,
+    retryable: false,
   };
 }
 
-function isFreeChatModel(entry) {
-  const id = String(entry?.id || "").trim();
-  if (!id || UTILITY_MODEL_PATTERN.test(id)) return false;
-  if (id === "openrouter/free" || id.endsWith(":free")) return true;
-  const promptPrice = Number(entry?.pricing?.prompt);
-  const completionPrice = Number(entry?.pricing?.completion);
-  return (
-    Number.isFinite(promptPrice) &&
-    Number.isFinite(completionPrice) &&
-    promptPrice === 0 &&
-    completionPrice === 0
-  );
-}
-
+// Lightweight health check for UptimeRobot & frontend live dot
 app.get("/api/health", (_req, res) => {
+  const groqConfigured = Boolean(process.env.GROQ_API_KEY?.trim());
+  const openrouterConfigured = Boolean(process.env.OPENROUTER_API_KEY?.trim());
   res.json({
     status: "ok",
     app: "ONE7 AI",
-    keyConfigured: Boolean(process.env.OPENROUTER_API_KEY?.trim()),
+    keyConfigured: groqConfigured || openrouterConfigured,
+    groqConfigured,
+    openrouterConfigured,
   });
 });
 
-app.get("/api/models", async (_req, res) => {
-  const now = Date.now();
-  if (cachedFreeModels && now - cachedFreeModelsAt < MODELS_CACHE_TTL_MS) {
-    return res.json({
-      models: cachedFreeModels,
-      source: "cache",
-      updatedAt: cachedFreeModelsAt,
+// Lightweight provider/model availability summary
+app.get("/api/models/health", (_req, res) => {
+  const groqConfigured = Boolean(process.env.GROQ_API_KEY?.trim());
+  const openrouterConfigured = Boolean(process.env.OPENROUTER_API_KEY?.trim());
+  res.json({
+    status: "ok",
+    groqConfigured,
+    openrouterConfigured,
+    defaultModel: groqConfigured ? "groq:openai/gpt-oss-20b" : DEFAULT_OPENROUTER_MODEL,
+    fallbacks: FALLBACK_CHAIN,
+    firstTokenTimeoutMs: FIRST_TOKEN_TIMEOUT_MS,
+  });
+});
+
+// Delete authenticated user's account & chats (requires SUPABASE_SERVICE_ROLE_KEY)
+app.delete("/api/account", async (req, res) => {
+  const authHeader = String(req.headers.authorization || "");
+  const token = authHeader.startsWith("Bearer ")
+    ? authHeader.slice("Bearer ".length).trim()
+    : "";
+
+  if (!token) {
+    return res.status(401).json({
+      error: "Missing authentication token. Please sign in again.",
+      code: "UNAUTHORIZED",
+    });
+  }
+
+  const supabaseAdmin = getSupabaseAdminClient();
+  if (!supabaseAdmin) {
+    return res.status(503).json({
+      error:
+        "Account deletion is not configured on the backend yet. Please add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Render environment variables.",
+      code: "ADMIN_NOT_CONFIGURED",
     });
   }
 
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10000);
-    const response = await fetch("https://openrouter.ai/api/v1/models", {
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-
-    if (!response.ok) {
-      throw new Error(`OpenRouter responded with HTTP ${response.status}`);
-    }
-
-    const payload = await response.json();
-    const rows = Array.isArray(payload?.data) ? payload.data : [];
-    const models = rows
-      .filter(isFreeChatModel)
-      .map(normalizeLiveModel)
-      .sort((a, b) => (b.contextLength || 0) - (a.contextLength || 0));
-
-    cachedFreeModels = models;
-    cachedFreeModelsAt = now;
-
-    return res.json({
-      models,
-      source: "live",
-      updatedAt: now,
-    });
-  } catch (error) {
-    if (cachedFreeModels) {
-      return res.json({
-        models: cachedFreeModels,
-        source: "stale-cache",
-        updatedAt: cachedFreeModelsAt,
+    const { data: userData, error: userError } = await supabaseAdmin.auth.getUser(token);
+    if (userError || !userData?.user?.id) {
+      return res.status(401).json({
+        error: "Your session has expired or is invalid. Please sign in again.",
+        code: "UNAUTHORIZED",
       });
     }
-    return res.status(502).json({
-      error: error?.message || "Unable to fetch live free models from OpenRouter.",
+
+    const userId = userData.user.id;
+
+    // Delete conversations (messages cascade via foreign key constraint)
+    const { error: convDeleteError } = await supabaseAdmin
+      .from("conversations")
+      .delete()
+      .eq("user_id", userId);
+
+    if (convDeleteError) {
+      console.warn("[ONE7 AI] Failed deleting conversations for user:", convDeleteError.message);
+    }
+
+    const { error: deleteUserError } = await supabaseAdmin.auth.admin.deleteUser(userId);
+    if (deleteUserError) {
+      return res.status(500).json({
+        error: deleteUserError.message || "Failed to delete Supabase user account.",
+        code: "DELETE_FAILED",
+      });
+    }
+
+    return res.json({ deleted: true, userId });
+  } catch (error) {
+    return res.status(500).json({
+      error: error?.message || "Unexpected error while deleting account.",
+      code: "DELETE_FAILED",
     });
   }
 });
@@ -209,22 +327,34 @@ app.post("/api/chat", async (req, res) => {
   const { messages, model, systemPrompt, temperature } = req.body ?? {};
 
   if (!Array.isArray(messages) || messages.length === 0) {
-    return res.status(400).json({ error: "A non-empty messages array is required." });
-  }
-
-  const client = getOpenRouterClient();
-  if (!client) {
-    return res.status(503).json({
-      error: "OPENROUTER_API_KEY is not configured in backend/.env.",
+    return res.status(400).json({
+      error: "A non-empty messages array is required.",
+      code: "BAD_REQUEST",
+      resetInSeconds: 0,
     });
   }
 
-  const selectedModel = model || process.env.DEFAULT_MODEL || FALLBACK_MODEL;
+  const defaultRequested = getGroqClient()
+    ? "groq:openai/gpt-oss-20b"
+    : process.env.DEFAULT_MODEL || DEFAULT_OPENROUTER_MODEL;
+  const requestedModel = model || defaultRequested;
+
+  const { primary, attempts } = buildAttemptSequence(requestedModel);
+
+  if (attempts.length === 0) {
+    return res.status(503).json({
+      error:
+        "No AI provider API key is configured. Please add GROQ_API_KEY or OPENROUTER_API_KEY in backend/.env or Render environment variables.",
+      code: "MODEL_UNAVAILABLE",
+      resetInSeconds: 0,
+    });
+  }
+
   const customPrompt =
     typeof systemPrompt === "string" && systemPrompt.trim()
       ? systemPrompt.trim()
       : SYSTEM_PROMPT;
-  const fullSystemPrompt = `Current date and time: ${formatIstDateTime()}\n\nDo not output <tool_call> tags or invoke any tools/functions; respond directly in plain text/markdown only.\n\n${customPrompt}`;
+  const fullSystemPrompt = `Current date and time: ${formatIstDateTime()}\n\n${NO_TOOL_CALL_INSTRUCTION}\n\n${customPrompt}`;
 
   const numericTemperature =
     typeof temperature === "number"
@@ -236,7 +366,7 @@ app.post("/api/chat", async (req, res) => {
     ? Math.min(2, Math.max(0, numericTemperature))
     : 0.7;
 
-  // Keep only the last 20 non-system messages so free-tier prompts stay fast
+  // Keep only the last 20 non-system messages for speed
   const recentMessages = messages
     .filter((msg) => msg && msg.role !== "system")
     .slice(-MAX_HISTORY_MESSAGES);
@@ -263,7 +393,14 @@ app.post("/api/chat", async (req, res) => {
     res.flushHeaders?.();
   };
 
-  const streamModel = async (targetModel, fallbackFrom = null) => {
+  const streamAttempt = async (target, fallbackFrom = null) => {
+    const client = getClientForProvider(target.provider);
+    if (!client) {
+      const missingKeyErr = new Error(`${target.provider.toUpperCase()} API key is not configured.`);
+      missingKeyErr.status = 503;
+      throw missingKeyErr;
+    }
+
     const attemptController = new AbortController();
     let timedOut = false;
 
@@ -280,11 +417,12 @@ app.post("/api/chat", async (req, res) => {
     }, FIRST_TOKEN_TIMEOUT_MS);
 
     let metaSent = false;
+    let emittedContentChars = 0;
 
     try {
       const stream = await client.chat.completions.create(
         {
-          model: targetModel,
+          model: target.upstreamModel,
           messages: upstreamMessages,
           temperature: resolvedTemperature,
           stream: true,
@@ -305,8 +443,9 @@ app.post("/api/chat", async (req, res) => {
           throw streamErr;
         }
 
+        // Capture visible text content only (ignore reasoning-only delta tokens)
         const content = chunk.choices?.[0]?.delta?.content;
-        if (content) {
+        if (typeof content === "string" && content.length > 0) {
           clearTimeout(firstTokenTimer);
           if (!res.headersSent) {
             openSseStream();
@@ -314,33 +453,40 @@ app.post("/api/chat", async (req, res) => {
           if (fallbackFrom && !metaSent) {
             res.write(
               `data: ${JSON.stringify({
-                meta: { fallbackFrom, modelUsed: targetModel },
+                meta: {
+                  fallbackFrom,
+                  modelUsed: target.fullId,
+                  provider: target.provider,
+                },
               })}\n\n`
             );
             metaSent = true;
           }
           res.write(`data: ${JSON.stringify({ content })}\n\n`);
+          emittedContentChars += content.length;
           tokensSent = true;
         }
       }
 
-      if (!controller.signal.aborted && !res.writableEnded) {
-        if (!res.headersSent) {
-          openSseStream();
-        }
-        if (fallbackFrom && !metaSent) {
-          res.write(
-            `data: ${JSON.stringify({
-              meta: { fallbackFrom, modelUsed: targetModel },
-            })}\n\n`
-          );
-        }
-        res.write("data: [DONE]\n\n");
-        res.end();
+      if (controller.signal.aborted || res.writableEnded) {
+        return;
       }
+
+      // Never silently finish with zero visible content characters!
+      if (emittedContentChars === 0) {
+        const emptyErr = new Error("Model returned an empty completion.");
+        emptyErr.code = "EMPTY_COMPLETION";
+        emptyErr.status = 503;
+        throw emptyErr;
+      }
+
+      res.write("data: [DONE]\n\n");
+      res.end();
     } catch (err) {
       if (timedOut && !controller.signal.aborted) {
-        const timeoutErr = new Error(TIMEOUT_ERROR_MESSAGE);
+        const timeoutErr = new Error(
+          `Model timed out after ${Math.round(FIRST_TOKEN_TIMEOUT_MS / 1000)}s.`
+        );
         timeoutErr.code = "ETIMEDOUT";
         timeoutErr.status = 504;
         throw timeoutErr;
@@ -352,60 +498,68 @@ app.post("/api/chat", async (req, res) => {
     }
   };
 
-  const sendErrorResponse = (error) => {
-    const timedOut = isTimeoutError(error);
-    const retryable = isRetryableProviderError(error);
-    const message = timedOut
-      ? TIMEOUT_ERROR_MESSAGE
-      : retryable
-        ? RATE_LIMIT_ERROR_MESSAGE
-        : error?.message || "Failed to stream response from OpenRouter.";
+  let lastError = null;
 
-    if (!res.headersSent) {
-      const status = timedOut
-        ? 504
-        : retryable
-          ? 429
-          : Number.isInteger(error?.status) && error.status >= 400 && error.status < 600
-            ? error.status
-            : 500;
-      return res.status(status).json({ error: message });
-    }
+  for (let i = 0; i < attempts.length; i += 1) {
+    const target = attempts[i];
+    const fallbackFrom = target.fullId !== primary.fullId ? primary.fullId : null;
 
-    if (!res.writableEnded) {
-      res.write(`data: ${JSON.stringify({ error: message })}\n\n`);
-      res.end();
-    }
-  };
-
-  try {
-    await streamModel(selectedModel);
-  } catch (error) {
-    if (controller.signal.aborted || error?.name === "AbortError") {
-      return;
-    }
-
-    if (
-      !tokensSent &&
-      selectedModel !== FALLBACK_MODEL &&
-      isRetryableProviderError(error)
-    ) {
+    if (fallbackFrom) {
       console.warn(
-        `[ONE7 AI] ${selectedModel} failed (${error?.message || "provider error"}); falling back to ${FALLBACK_MODEL}`
+        `[ONE7 AI] Failing over from ${primary.fullId} -> ${target.fullId} (${target.provider})`
       );
+    }
 
-      try {
-        await streamModel(FALLBACK_MODEL, selectedModel);
+    try {
+      await streamAttempt(target, fallbackFrom);
+      return;
+    } catch (error) {
+      if (controller.signal.aborted || error?.name === "AbortError") {
         return;
-      } catch (fallbackError) {
-        if (controller.signal.aborted || fallbackError?.name === "AbortError") {
-          return;
+      }
+
+      lastError = error;
+      const info = classifyError(error);
+
+      // Once visible tokens have started streaming, we cannot switch models cleanly
+      if (tokensSent || !info.retryable || i === attempts.length - 1) {
+        const payload = {
+          error: info.message,
+          code: info.code,
+          resetInSeconds: info.resetInSeconds,
+          model: target.fullId,
+        };
+
+        if (!res.headersSent) {
+          return res.status(info.status).json(payload);
         }
-        return sendErrorResponse(fallbackError);
+
+        if (!res.writableEnded) {
+          res.write(`data: ${JSON.stringify(payload)}\n\n`);
+          res.end();
+        }
+        return;
       }
     }
+  }
 
-    return sendErrorResponse(error);
+  const finalInfo = classifyError(lastError);
+  if (!res.headersSent) {
+    return res.status(finalInfo.status).json({
+      error: finalInfo.message,
+      code: finalInfo.code,
+      resetInSeconds: finalInfo.resetInSeconds,
+    });
+  }
+  if (!res.writableEnded) {
+    res.write(
+      `data: ${JSON.stringify({
+        error: finalInfo.message,
+        code: finalInfo.code,
+        resetInSeconds: finalInfo.resetInSeconds,
+      })}\n\n`
+    );
+    res.end();
   }
 });
 

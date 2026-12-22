@@ -10,8 +10,13 @@ import {
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
-export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
-  const [mode, setMode] = useState('signin')
+export default function AuthModal({
+  isOpen,
+  initialMode = 'signin',
+  onClose,
+  onAuthSuccess,
+}) {
+  const [mode, setMode] = useState(initialMode)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)

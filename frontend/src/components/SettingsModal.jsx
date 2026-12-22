@@ -1,14 +1,19 @@
 import { useEffect, useState } from 'react'
 import {
+  AlertCircle,
   Brain,
   Code2,
   ExternalLink,
   GraduationCap,
+  Loader2,
+  LogIn,
+  LogOut,
   PenTool,
   RotateCcw,
   Settings,
   Sparkles,
   Trash2,
+  UserPlus,
   X,
 } from 'lucide-react'
 import { AGENTS } from '../data/agents'
@@ -27,18 +32,37 @@ function getTemperatureLabel(value) {
   return 'Creative'
 }
 
+function getDisplayName(user) {
+  const metaName =
+    user?.user_metadata?.full_name ||
+    user?.user_metadata?.name ||
+    ''
+  if (String(metaName).trim()) return String(metaName).trim()
+  const email = String(user?.email || '')
+  return email.includes('@') ? email.split('@')[0] : 'ONE7 User'
+}
+
 export default function SettingsModal({
   isOpen,
   settings,
   defaultSystemPrompt,
   conversationCount,
+  user,
+  isSupabaseConfigured,
   isCloudSynced,
   onClose,
   onUpdateSettings,
   onSelectAgent,
   onClearAllChats,
+  onOpenAuth,
+  onSignOut,
+  onDeleteAccount,
 }) {
   const [confirmingClear, setConfirmingClear] = useState(false)
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const [deletePhrase, setDeletePhrase] = useState('')
+  const [deletingAccount, setDeletingAccount] = useState(false)
+  const [accountError, setAccountError] = useState('')
 
   useEffect(() => {
     if (!isOpen) return
@@ -46,6 +70,9 @@ export default function SettingsModal({
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         setConfirmingClear(false)
+        setShowDeleteConfirm(false)
+        setDeletePhrase('')
+        setAccountError('')
         onClose()
       }
     }
@@ -58,15 +85,44 @@ export default function SettingsModal({
 
   const isDefaultPrompt = settings.systemPrompt.trim() === defaultSystemPrompt.trim()
   const temperaturePercent = Math.min(100, Math.max(0, (settings.temperature / 1.5) * 100))
+  const displayName = user ? getDisplayName(user) : ''
+  const avatarInitial = displayName ? displayName[0].toUpperCase() : 'U'
 
   const handleClose = () => {
     setConfirmingClear(false)
+    setShowDeleteConfirm(false)
+    setDeletePhrase('')
+    setAccountError('')
     onClose()
   }
 
   const handleConfirmClear = () => {
     onClearAllChats()
     setConfirmingClear(false)
+  }
+
+  const handleDeleteAccountSubmit = async () => {
+    if (deletePhrase.trim().toUpperCase() !== 'DELETE' || deletingAccount) return
+    setDeletingAccount(true)
+    setAccountError('')
+    try {
+      const result = await onDeleteAccount?.()
+      if (result?.error) {
+        setAccountError(result.error)
+      } else {
+        setShowDeleteConfirm(false)
+        setDeletePhrase('')
+        onClose()
+      }
+    } catch (err) {
+      setAccountError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to delete account right now.',
+      )
+    } finally {
+      setDeletingAccount(false)
+    }
   }
 
   return (
@@ -98,7 +154,7 @@ export default function SettingsModal({
                 Settings
               </h2>
               <p className="text-[11px] text-white/55">
-                Configure ONE7 AI preferences and view app info
+                Profile, model preferences, and app info
               </p>
             </div>
           </div>
@@ -107,7 +163,7 @@ export default function SettingsModal({
             type="button"
             onClick={handleClose}
             aria-label="Close settings"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/55 transition hover:bg-white/[0.08] hover:text-white"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-white/55 transition hover:bg-white/[0.08] hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
@@ -115,8 +171,155 @@ export default function SettingsModal({
 
         {/* Scrollable body */}
         <div className="space-y-6 overflow-y-auto p-5">
-          {/* AI Agent Presets */}
+          {/* Profile & Account */}
           <div>
+            <p className="mb-2.5 text-[10px] font-semibold tracking-[0.14em] text-white/45 uppercase">
+              Profile &amp; Account
+            </p>
+
+            {user ? (
+              <div className="rounded-2xl border border-white/[0.14] bg-[#141414] p-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-sm font-bold text-black">
+                      {avatarInitial}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-white">
+                        {displayName}
+                      </p>
+                      <p className="truncate text-xs text-white/60">
+                        {user.email}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSignOut?.()
+                        handleClose()
+                      }}
+                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-white/[0.16] bg-black px-3 text-xs font-medium text-white transition hover:border-white hover:bg-white hover:text-black active:scale-[0.98]"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                      <span>Sign Out</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Delete Account */}
+                <div className="mt-4 border-t border-white/[0.1] pt-3.5">
+                  {!showDeleteConfirm ? (
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-[11px] text-white/50">
+                        Permanently remove your account and synced chats.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowDeleteConfirm(true)
+                          setAccountError('')
+                        }}
+                        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.2] px-2.5 text-[11px] font-medium text-white/80 transition hover:border-white hover:bg-white hover:text-black"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        <span>Delete Account</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-3 rounded-xl border border-white/[0.22] bg-black p-3.5">
+                      <p className="text-xs font-medium text-white">
+                        Type <span className="font-mono font-bold">DELETE</span> to
+                        permanently remove your account and chats.
+                      </p>
+
+                      {accountError && (
+                        <div className="flex items-start gap-2 rounded-lg border border-white/[0.22] bg-[#141414] px-3 py-2 text-[11px] text-white">
+                          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
+                          <span>{accountError}</span>
+                        </div>
+                      )}
+
+                      <input
+                        type="text"
+                        value={deletePhrase}
+                        onChange={(e) => setDeletePhrase(e.target.value)}
+                        placeholder="Type DELETE to confirm"
+                        className="h-9 w-full rounded-lg border border-white/[0.16] bg-[#141414] px-3 font-mono text-xs text-white placeholder-white/35 outline-none focus:border-white/60"
+                      />
+
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowDeleteConfirm(false)
+                            setDeletePhrase('')
+                            setAccountError('')
+                          }}
+                          className="inline-flex h-8 items-center rounded-lg border border-white/[0.16] px-3 text-xs font-medium text-white/75 transition hover:bg-white/[0.08] hover:text-white"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            deletePhrase.trim().toUpperCase() !== 'DELETE' ||
+                            deletingAccount
+                          }
+                          onClick={handleDeleteAccountSubmit}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-white px-3 text-xs font-semibold text-black transition hover:bg-white/85 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          {deletingAccount && (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          )}
+                          <span>Permanently Delete</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : isSupabaseConfigured ? (
+              <div className="rounded-2xl border border-white/[0.14] bg-[#141414] p-4">
+                <p className="text-xs text-white/70">
+                  Sign in to sync your chats across web and Android.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleClose()
+                      onOpenAuth?.('signin')
+                    }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-white px-4 text-xs font-semibold text-black transition hover:bg-white/85 active:scale-[0.98]"
+                  >
+                    <LogIn className="h-3.5 w-3.5" />
+                    <span>Log In</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleClose()
+                      onOpenAuth?.('signup')
+                    }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/[0.18] bg-black px-4 text-xs font-medium text-white transition hover:border-white hover:bg-white/[0.1] active:scale-[0.98]"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    <span>Create Account</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-white/[0.12] bg-[#141414] p-3.5 text-xs text-white/55">
+                Cloud accounts are not configured yet. Chats are saved locally in this browser.
+              </div>
+            )}
+          </div>
+
+          {/* AI Agent Presets */}
+          <div className="border-t border-white/[0.1] pt-5">
             <div className="mb-2.5 flex items-center justify-between">
               <span className="text-xs font-semibold tracking-wide text-white">
                 Agent Presets
