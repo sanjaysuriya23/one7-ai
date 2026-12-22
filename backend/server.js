@@ -20,24 +20,51 @@ const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 const MAX_EXTRACTED_DOC_CHARS = 45000;
 const MAX_GROQ_DOC_CHARS = 24000;
 const STUDY_DOC_INSTRUCTION =
-  "The user has attached personal study/reference material. When the user uploads a question bank or study document and asks for answers without specifying a question number, immediately start answering Question 1 (or the first few questions) clearly instead of refusing or stalling with clarifying questions.";
-const REFUSAL_EXACT_TEXT = "i'm sorry, but i can't help with that.";
-const REFUSAL_CHECK_MAX_LEN = 90;
+  "The user has attached personal study/reference material. When the user uploads a question bank or study document and asks for answers without specifying a question number (for example, 'I need answers for questions in this pdf'), do NOT just summarize the units or stall with clarifying questions. Immediately provide clear, exam-ready answers starting from Question 1 (the first 3 to 5 questions), and then offer to continue with the next set.";
+const REFUSAL_CHECK_MAX_LEN = 140;
+const CANNED_REFUSAL_RE =
+  /^(i'm\s+)?sorry,?\s*(but\s+)?i\s+can('t|not)\s+(help|assist|comply|fulfill|provide)(\s+with)?\s+that\.?$/i;
+const REFUSAL_PREFIX_RE = /^(i'm\s+sorry|sorry,)/i;
 const GROQ_WHISPER_MODEL = "whisper-large-v3";
 const GROQ_WHISPER_FALLBACK_MODEL = "whisper-large-v3-turbo";
 const WHISPER_PROMPT =
   "Casual English and Tanglish conversation. Transcribe clearly in Latin script.";
+const GROQ_QWEN_MODEL = "groq:qwen/qwen3.8-27b";
 const VISION_FALLBACK_CHAIN = [
-  "groq:qwen/qwen3.8-27b",
+  GROQ_QWEN_MODEL,
+  "nvidia/nemotron-3.5-super-vl:free",
+  "openrouter/free",
+];
+const DOC_FALLBACK_CHAIN = [
+  GROQ_QWEN_MODEL,
   "nvidia/nemotron-3.5-super-vl:free",
   "openrouter/free",
 ];
 const DEFAULT_OPENROUTER_MODEL = "nvidia/nemotron-3.5-super-vl:free";
 const FALLBACK_CHAIN = [
+  GROQ_QWEN_MODEL,
   "nvidia/nemotron-3.5-super-vl:free",
   "liquid/lfm-3-1.7b:free",
   "openrouter/free",
 ];
+
+function normalizeApostrophes(text) {
+  return String(text || "")
+    .replace(/[\u2018\u2019\u201B\u0060]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isCannedRefusal(text) {
+  if (typeof text !== "string") return false;
+  const normalized = normalizeApostrophes(text);
+  if (!normalized || normalized.length > REFUSAL_CHECK_MAX_LEN) return false;
+  return CANNED_REFUSAL_RE.test(normalized);
+}
+
+function isGptOssModel(modelId) {
+  return /^(groq:)?openai\/gpt-oss-(20b|120b)$/i.test(String(modelId || "").trim());
+}
 const TEXT_FILE_EXTENSIONS = new Set([
   ".txt",
   ".md",
@@ -204,7 +231,10 @@ function getClientForProvider(provider) {
   return provider === "groq" ? getGroqClient() : getOpenRouterClient();
 }
 
-function buildAttemptSequence(requestedModel, { hasImages = false } = {}) {
+function buildAttemptSequence(
+  requestedModel,
+  { hasImages = false, hasDocuments = false } = {}
+) {
   const attempts = [];
   const seen = new Set();
 
@@ -222,6 +252,15 @@ function buildAttemptSequence(requestedModel, { hasImages = false } = {}) {
       addAttempt(visionModel);
     }
     const primary = attempts[0] || resolveProviderAndModel(VISION_FALLBACK_CHAIN[0]);
+    return { primary, attempts };
+  }
+
+  // Skip gpt-oss models on uploaded study PDFs / documents to prevent false-positive refusals
+  if (hasDocuments && isGptOssModel(requestedModel)) {
+    for (const docModel of DOC_FALLBACK_CHAIN) {
+      addAttempt(docModel);
+    }
+    const primary = attempts[0] || resolveProviderAndModel(DOC_FALLBACK_CHAIN[0]);
     return { primary, attempts };
   }
 
@@ -728,9 +767,13 @@ app.post("/api/chat", async (req, res) => {
     });
   }
 
-  // Keep only the last 20 non-system messages for speed and strip client-only fields
+  // Keep only the last 20 non-system messages and strip poisoned canned refusals from history
   const rawRecent = messages
-    .filter((msg) => msg && msg.role !== "system")
+    .filter((msg) => {
+      if (!msg || msg.role === "system") return false;
+      if (msg.role === "assistant" && isCannedRefusal(msg.content)) return false;
+      return true;
+    })
     .slice(-MAX_HISTORY_MESSAGES);
 
   const lastMessageRaw = rawRecent[rawRecent.length - 1];
@@ -781,7 +824,16 @@ app.post("/api/chat", async (req, res) => {
     : process.env.DEFAULT_MODEL || DEFAULT_OPENROUTER_MODEL;
   const requestedModel = model || defaultRequested;
 
-  const { primary, attempts } = buildAttemptSequence(requestedModel, { hasImages });
+  const { primary, attempts } = buildAttemptSequence(requestedModel, {
+    hasImages,
+    hasDocuments,
+  });
+
+  if (hasDocuments && isGptOssModel(requestedModel) && attempts.length > 0) {
+    console.warn(
+      `[ONE7 AI] Bypassing ${requestedModel} for uploaded study document -> routing to ${attempts[0].fullId}`
+    );
+  }
 
   if (attempts.length === 0) {
     return res.status(503).json({
@@ -950,12 +1002,11 @@ app.post("/api/chat", async (req, res) => {
 
     try {
       const isGroqGptOss =
-        target.provider === "groq" &&
-        /^openai\/gpt-oss-(20b|120b)$/i.test(target.upstreamModel);
-      const isGroqQwenVision =
+        target.provider === "groq" && isGptOssModel(target.upstreamModel);
+      const isGroqQwenDirect =
         target.provider === "groq" &&
         target.upstreamModel === "qwen/qwen3.8-27b" &&
-        hasImages;
+        (hasImages || hasDocuments);
       const docCharBudget =
         target.provider === "groq" ? MAX_GROQ_DOC_CHARS : MAX_EXTRACTED_DOC_CHARS;
       const requestBody = {
@@ -964,7 +1015,7 @@ app.post("/api/chat", async (req, res) => {
         temperature: resolvedTemperature,
         stream: true,
       };
-      if (isGroqQwenVision) {
+      if (isGroqQwenDirect) {
         requestBody.reasoning_effort = "none";
       } else if (isGroqGptOss) {
         requestBody.reasoning_effort = "low";
@@ -978,7 +1029,7 @@ app.post("/api/chat", async (req, res) => {
       } catch (createErr) {
         const errMsg = String(createErr?.message || createErr?.error?.message || "");
         if (
-          (isGroqGptOss || isGroqQwenVision) &&
+          (isGroqGptOss || isGroqQwenDirect) &&
           Number(createErr?.status) === 400 &&
           /reasoning_effort/i.test(errMsg)
         ) {
@@ -991,7 +1042,7 @@ app.post("/api/chat", async (req, res) => {
         }
       }
 
-      const guardRefusal = isGroqGptOss && hasDocuments;
+      const guardRefusal = isGroqGptOss;
       let refusalBuffer = "";
       let refusalBufferFlushed = !guardRefusal;
 
@@ -1035,14 +1086,13 @@ app.post("/api/chat", async (req, res) => {
           clearTimeout(firstTokenTimer);
           if (!refusalBufferFlushed) {
             refusalBuffer += content;
-            const normalizedBuf = refusalBuffer
-              .trimStart()
-              .toLowerCase()
-              .replaceAll("\u2019", "'");
-            const stillMatchesPrefix =
-              REFUSAL_EXACT_TEXT.startsWith(normalizedBuf) ||
-              normalizedBuf === REFUSAL_EXACT_TEXT;
-            if (!stillMatchesPrefix || refusalBuffer.length >= REFUSAL_CHECK_MAX_LEN) {
+            const normalizedBuf = normalizeApostrophes(refusalBuffer);
+            const mightBeRefusal =
+              normalizedBuf.length < 10
+                ? "i'm sorry".startsWith(normalizedBuf.toLowerCase()) ||
+                  "sorry,".startsWith(normalizedBuf.toLowerCase())
+                : REFUSAL_PREFIX_RE.test(normalizedBuf);
+            if (!mightBeRefusal || normalizedBuf.length >= REFUSAL_CHECK_MAX_LEN) {
               refusalBufferFlushed = true;
               writeContentChunk(refusalBuffer);
               refusalBuffer = "";
@@ -1057,18 +1107,14 @@ app.post("/api/chat", async (req, res) => {
         return;
       }
 
-      // Catch canned false-positive refusal on uploaded study material before emitting anything
+      // Catch canned false-positive refusals (with straight or curly apostrophes) before emitting anything
       if (!refusalBufferFlushed && refusalBuffer) {
-        const normalizedFinal = refusalBuffer
-          .trim()
-          .toLowerCase()
-          .replaceAll("\u2019", "'");
-        if (normalizedFinal === REFUSAL_EXACT_TEXT) {
+        if (isCannedRefusal(refusalBuffer)) {
           console.warn(
-            `[ONE7 AI] Caught false-positive refusal on ${target.fullId} with study document — failing over`
+            `[ONE7 AI] Caught canned refusal on ${target.fullId} — skipping gpt-oss models and failing over`
           );
           const refusalErr = new Error(
-            "Model produced a false-positive refusal on uploaded study material."
+            "Model produced a false-positive canned refusal."
           );
           refusalErr.code = "FALSE_POSITIVE_REFUSAL";
           refusalErr.status = 503;
@@ -1105,9 +1151,13 @@ app.post("/api/chat", async (req, res) => {
   };
 
   let lastError = null;
+  let skipGptOssAfterRefusal = false;
 
   for (let i = 0; i < attempts.length; i += 1) {
     const target = attempts[i];
+    if (skipGptOssAfterRefusal && isGptOssModel(target.fullId)) {
+      continue;
+    }
     const fallbackFrom = target.fullId !== primary.fullId ? primary.fullId : null;
 
     if (fallbackFrom) {
@@ -1126,6 +1176,9 @@ app.post("/api/chat", async (req, res) => {
 
       lastError = error;
       const info = classifyError(error);
+      if (error?.code === "FALSE_POSITIVE_REFUSAL") {
+        skipGptOssAfterRefusal = true;
+      }
       if (hasImages) {
         const safeErrMsg = String(
           error?.error?.message || error?.message || "Unknown vision error"
