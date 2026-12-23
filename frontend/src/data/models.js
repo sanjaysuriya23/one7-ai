@@ -1,4 +1,4 @@
-export const DEFAULT_MODEL = 'groq:openai/gpt-oss-20b'
+export const DEFAULT_MODEL = 'groq:qwen/qwen3.8-27b'
 
 export const FALLBACK_OPENROUTER_MODEL = 'nvidia/nemotron-3.5-super-vl:free'
 

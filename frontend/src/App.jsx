@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { App as CapacitorApp } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import {
@@ -128,12 +128,14 @@ async function compressImageIfNeeded(file) {
   })
 }
 
-const APP_BUILD = '2026.12.22-r2'
+const APP_BUILD = '2026.12.23-r1'
 const DEFAULT_API_BASE = import.meta.env.PROD
   ? 'https://one7-ai-api.onrender.com'
   : 'http://localhost:5000'
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE).replace(/\/+$/, '')
 const HEALTH_POLL_INTERVAL_MS = 10000
+const RENDER_KEEPALIVE_INTERVAL_MS = 9 * 60 * 1000
+const STREAM_FLUSH_INTERVAL_MS = 32
 const CLIENT_FETCH_TIMEOUT_MS = 55000
 const STREAM_STALL_TIMEOUT_MS = 22000
 const STORAGE_KEY = 'one7_ai_conversations_v1'
@@ -142,6 +144,191 @@ const NICKNAME_STORAGE_KEY = 'one7_nickname'
 const DEFAULT_TEMPERATURE = 0.7
 const EMPTY_MESSAGES = []
 const EMPTY_DOCS = []
+
+const ChatMessageRow = memo(function ChatMessageRow({
+  msg,
+  isCopied,
+  isSpeaking,
+  isStreaming,
+  canSpeak,
+  onCopy,
+  onSpeak,
+  onRetry,
+  onSwitchModel,
+}) {
+  if (msg.role === 'user') {
+    return (
+      <div className="flex justify-end animate-fade-up">
+        <div className="max-w-[85%] rounded-2xl rounded-br-md border border-white/[0.14] bg-[#141414] px-4 py-3 text-[15px] leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-white sm:max-w-[75%]">
+          {Array.isArray(msg.attachments) && msg.attachments.length > 0 && (
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {msg.attachments.map((att) => (
+                <div
+                  key={att.id || att.name}
+                  className="inline-flex max-w-full items-center gap-2 rounded-lg border border-white/[0.16] bg-black px-2 py-1 text-[11px] text-white/85"
+                >
+                  {att.type === 'image' && att.dataUrl ? (
+                    <img
+                      src={att.dataUrl}
+                      alt={att.name}
+                      className="h-5 w-5 shrink-0 rounded object-cover"
+                    />
+                  ) : att.type === 'image' ? (
+                    <ImageIcon className="h-3.5 w-3.5 shrink-0 text-white/70" />
+                  ) : (
+                    <FileText className="h-3.5 w-3.5 shrink-0 text-white/70" />
+                  )}
+                  <span className="max-w-[160px] truncate font-medium">
+                    {att.name}
+                  </span>
+                  {att.size ? (
+                    <span className="shrink-0 text-white/45">
+                      {formatFileSize(att.size)}
+                    </span>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          )}
+          {msg.content}
+        </div>
+      </div>
+    )
+  }
+
+  if (msg.isQuotaNotice) {
+    return (
+      <div className="flex items-start gap-3 animate-fade-up">
+        <img
+          src="/logo.png"
+          alt="ONE7 AI"
+          className="mt-0.5 h-7 w-7 shrink-0 rounded-lg bg-black object-cover ring-1 ring-white/[0.14]"
+        />
+        <div className="max-w-[88%] rounded-2xl border border-white/[0.2] bg-[#0D0D0D] px-4 py-3.5 text-sm leading-relaxed text-white sm:max-w-[80%]">
+          <p className="whitespace-pre-wrap break-words text-white/90">
+            {msg.content}
+          </p>
+          <button
+            type="button"
+            onClick={onSwitchModel}
+            className="mt-3 inline-flex h-9 items-center justify-center rounded-xl bg-white px-4 text-xs font-semibold text-black transition hover:bg-white/85 active:scale-[0.97]"
+          >
+            Switch Model
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  if (msg.isError) {
+    return (
+      <div className="flex items-start gap-3 animate-fade-up">
+        <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/[0.1] text-white">
+          <AlertCircle className="h-4 w-4" />
+        </div>
+        <div className="max-w-[88%] rounded-2xl border border-white/[0.2] bg-[#0A0A0A] px-4 py-3 text-sm leading-relaxed text-white sm:max-w-[80%]">
+          <p className="whitespace-pre-wrap break-words">{msg.content}</p>
+          {msg.retryText && (
+            <button
+              type="button"
+              disabled={isStreaming}
+              onClick={() => onRetry(msg.retryText, msg.id)}
+              className="mt-2.5 inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-white px-3 text-xs font-semibold text-black transition hover:bg-white/85 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <RotateCcw className="h-3 w-3" />
+              <span>Retry</span>
+            </button>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="group flex items-start gap-3 animate-fade-up">
+      <img
+        src="/logo.png"
+        alt="ONE7 AI"
+        className="mt-1 h-7 w-7 shrink-0 rounded-lg bg-black object-cover ring-1 ring-white/[0.14]"
+      />
+      <div className="min-w-0 max-w-[calc(100%-2.5rem)] flex-1">
+        <div className="block w-full max-w-full overflow-hidden py-0.5">
+          <MarkdownMessage
+            content={msg.content}
+            streaming={Boolean(msg.streaming)}
+          />
+        </div>
+
+        {msg.error && (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.2] bg-[#0A0A0A] px-3 py-2 text-xs text-white/90">
+            <span className="flex min-w-0 items-start gap-2">
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
+              <span className="whitespace-pre-wrap break-words">
+                {msg.error}
+              </span>
+            </span>
+            {msg.retryText && (
+              <button
+                type="button"
+                disabled={isStreaming}
+                onClick={() => onRetry(msg.retryText, msg.id)}
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg bg-white px-2.5 text-[11px] font-semibold text-black transition hover:bg-white/85 active:scale-[0.97] disabled:opacity-40"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>Retry</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {!msg.streaming && msg.content && (
+          <div className="mt-1.5 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+            <button
+              type="button"
+              onClick={() => onCopy(msg.id, msg.content)}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-white/45 transition hover:bg-[#141414] hover:text-white"
+            >
+              {isCopied ? (
+                <>
+                  <Check className="h-3 w-3" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3 w-3" />
+                  <span>Copy</span>
+                </>
+              )}
+            </button>
+
+            {canSpeak && (
+              <button
+                type="button"
+                onClick={() => onSpeak(msg.id, msg.content)}
+                aria-label={isSpeaking ? 'Stop reading aloud' : 'Read message aloud'}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition hover:bg-[#141414] hover:text-white ${
+                  isSpeaking ? 'text-white' : 'text-white/45'
+                }`}
+              >
+                {isSpeaking ? (
+                  <>
+                    <Square className="h-2.5 w-2.5 fill-current" />
+                    <span>Stop</span>
+                  </>
+                ) : (
+                  <>
+                    <Volume2 className="h-3 w-3" />
+                    <span>Speak</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+})
 
 function sanitizeNickname(value) {
   let out = ''
@@ -1168,9 +1355,10 @@ export default function App() {
     }
   }, [activeChatId])
 
-  // Poll backend health & wake Render early on mount / resume / visibilitychange
+  // Poll backend health & keep Render warm (mount, resume, and every 9 min while active)
   useEffect(() => {
     let active = true
+    let keepaliveId = null
 
     const checkHealth = async () => {
       try {
@@ -1190,26 +1378,55 @@ export default function App() {
       }
     }
 
+    const startKeepalive = () => {
+      if (keepaliveId) return
+      keepaliveId = setInterval(() => {
+        if (document.visibilityState === 'visible') {
+          checkHealth()
+        }
+      }, RENDER_KEEPALIVE_INTERVAL_MS)
+    }
+
+    const stopKeepalive = () => {
+      if (!keepaliveId) return
+      clearInterval(keepaliveId)
+      keepaliveId = null
+    }
+
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         checkHealth()
+        startKeepalive()
+      } else {
+        stopKeepalive()
       }
     }
 
     checkHealth()
-    const intervalId = setInterval(checkHealth, HEALTH_POLL_INTERVAL_MS)
+    startKeepalive()
+    const intervalId = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        checkHealth()
+      }
+    }, HEALTH_POLL_INTERVAL_MS)
     document.addEventListener('visibilitychange', handleVisibility)
 
     let appStateHandlePromise = null
     if (Capacitor.isNativePlatform()) {
       appStateHandlePromise = CapacitorApp.addListener('appStateChange', ({ isActive }) => {
-        if (isActive) checkHealth()
+        if (isActive) {
+          checkHealth()
+          startKeepalive()
+        } else {
+          stopKeepalive()
+        }
       })
     }
 
     return () => {
       active = false
       clearInterval(intervalId)
+      stopKeepalive()
       document.removeEventListener('visibilitychange', handleVisibility)
       appStateHandlePromise
         ?.then((handle) => handle?.remove?.())
@@ -1729,6 +1946,7 @@ export default function App() {
 
       let accumulated = ''
       let modelUsed = model
+      let flushRafId = null
 
       try {
         const response = await fetch(`${API_BASE}/api/chat`, {
@@ -1825,6 +2043,42 @@ export default function App() {
         let streamError = null
         let doneReceived = false
 
+        // 60fps streaming batching (rAF throttled ~32ms, with synchronous final flush)
+        let lastFlushAt = 0
+        let flushedContent = ''
+
+        const flushStreamContent = () => {
+          if (flushRafId !== null) {
+            cancelAnimationFrame(flushRafId)
+            flushRafId = null
+          }
+          if (accumulated === flushedContent) return
+          flushedContent = accumulated
+          lastFlushAt = performance.now()
+          const snapshot = accumulated
+          updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
+            ...msg,
+            content: snapshot,
+          }))
+        }
+
+        const scheduleStreamFlush = () => {
+          const nowPerf = performance.now()
+          if (nowPerf - lastFlushAt >= STREAM_FLUSH_INTERVAL_MS) {
+            flushStreamContent()
+            return
+          }
+          if (flushRafId !== null) return
+          flushRafId = requestAnimationFrame(() => {
+            flushRafId = null
+            if (performance.now() - lastFlushAt >= STREAM_FLUSH_INTERVAL_MS) {
+              flushStreamContent()
+            } else {
+              scheduleStreamFlush()
+            }
+          })
+        }
+
         const processEventBlock = (block) => {
           const lines = block.split('\n')
           for (const rawLine of lines) {
@@ -1857,10 +2111,7 @@ export default function App() {
 
             if (typeof parsed?.content === 'string' && parsed.content.length > 0) {
               accumulated += parsed.content
-              updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
-                ...msg,
-                content: accumulated,
-              }))
+              scheduleStreamFlush()
             }
           }
         }
@@ -1883,6 +2134,9 @@ export default function App() {
         if (!doneReceived && !streamError && buffer.trim()) {
           processEventBlock(buffer)
         }
+
+        // Always flush any remaining buffered characters cleanly
+        flushStreamContent()
 
         if (streamError) {
           updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
@@ -1907,33 +2161,57 @@ export default function App() {
               })
             })
           }
-        } else {
-          const finalContent = accumulated || 'No response received from the model.'
-          if (accumulated) {
-            const usedTokens = estimateTokens(content) + estimateTokens(accumulated)
-            setQuotaMap((prev) => applyModelUsage(prev, modelUsed, usedTokens))
+        } else if (!accumulated) {
+          // Never leave an unanswered silent drop: silently retry ONCE before surfacing a Retry card
+          if (!options.autoRetried) {
+            clearTimeout(streamTimeoutId)
+            if (abortControllerRef.current === controller) {
+              abortControllerRef.current = null
+            }
+            isSendingRef.current = false
+            setIsStreaming(false)
+            return sendMessageRef.current?.(content, {
+              retryErrorMsgId: assistantMessage.id,
+              autoRetried: true,
+            })
           }
+          const emptyMsg =
+            'The model returned an empty reply. Tap Retry to try again.'
           updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
             ...msg,
             streaming: false,
-            content: finalContent,
+            isError: true,
+            retryText: content,
+            content: emptyMsg,
           }))
-          if (syncUserId && accumulated) {
+          if (liveVoiceOpenRef.current) {
+            setLiveVoiceError(emptyMsg)
+            setLiveVoiceState('error')
+          }
+        } else {
+          const usedTokens = estimateTokens(content) + estimateTokens(accumulated)
+          setQuotaMap((prev) => applyModelUsage(prev, modelUsed, usedTokens))
+          updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
+            ...msg,
+            streaming: false,
+            content: accumulated,
+          }))
+          if (syncUserId) {
             cloudUserSynced?.finally(() => {
               insertCloudMessage({
                 id: assistantMessage.id,
                 conversationId: targetChatId,
                 role: 'assistant',
-                content: finalContent,
+                content: accumulated,
               })
             })
           }
 
           if (liveVoiceOpenRef.current) {
-            setLiveReplyPreview(finalContent)
-            if (!voiceMutedRef.current && isSpeechSynthesisSupported() && accumulated) {
+            setLiveReplyPreview(accumulated)
+            if (!voiceMutedRef.current && isSpeechSynthesisSupported()) {
               setLiveVoiceState('speaking')
-              speakText(finalContent, {
+              speakText(accumulated, {
                 onStart: () => setSpeakingMessageId(assistantMessage.id),
                 onEnd: () => {
                   setSpeakingMessageId(null)
@@ -2013,6 +2291,10 @@ export default function App() {
         }
       } finally {
         clearTimeout(streamTimeoutId)
+        if (flushRafId !== null) {
+          cancelAnimationFrame(flushRafId)
+          flushRafId = null
+        }
         if (abortControllerRef.current === controller) {
           abortControllerRef.current = null
         }
@@ -2037,6 +2319,16 @@ export default function App() {
   useEffect(() => {
     sendMessageRef.current = sendMessage
   }, [sendMessage])
+
+  const handleRetryMessage = useCallback((retryText, retryErrorMsgId) => {
+    sendMessageRef.current?.(retryText, { retryErrorMsgId })
+  }, [])
+
+  const handleOpenModelPicker = useCallback(() => {
+    setModelPickerOpen(true)
+  }, [])
+
+  const speechSynthAvailable = isSpeechSynthesisSupported()
 
   const handleSubmit = (e) => {
     e.preventDefault()
@@ -2181,206 +2473,20 @@ export default function App() {
             ) : (
               /* Message list */
               <div className="flex flex-col gap-6 pb-4">
-                {messages.map((msg) => {
-                  const isUser = msg.role === 'user'
-
-                  if (isUser) {
-                    return (
-                      <div
-                        key={msg.id}
-                        className="flex justify-end animate-fade-up"
-                      >
-                        <div className="max-w-[85%] rounded-2xl rounded-br-md border border-white/[0.14] bg-[#141414] px-4 py-3 text-[15px] leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-white sm:max-w-[75%]">
-                          {Array.isArray(msg.attachments) && msg.attachments.length > 0 && (
-                            <div className="mb-2 flex flex-wrap gap-1.5">
-                              {msg.attachments.map((att) => (
-                                <div
-                                  key={att.id || att.name}
-                                  className="inline-flex max-w-full items-center gap-2 rounded-lg border border-white/[0.16] bg-black px-2 py-1 text-[11px] text-white/85"
-                                >
-                                  {att.type === 'image' && att.dataUrl ? (
-                                    <img
-                                      src={att.dataUrl}
-                                      alt={att.name}
-                                      className="h-5 w-5 shrink-0 rounded object-cover"
-                                    />
-                                  ) : att.type === 'image' ? (
-                                    <ImageIcon className="h-3.5 w-3.5 shrink-0 text-white/70" />
-                                  ) : (
-                                    <FileText className="h-3.5 w-3.5 shrink-0 text-white/70" />
-                                  )}
-                                  <span className="max-w-[160px] truncate font-medium">
-                                    {att.name}
-                                  </span>
-                                  {att.size ? (
-                                    <span className="shrink-0 text-white/45">
-                                      {formatFileSize(att.size)}
-                                    </span>
-                                  ) : null}
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                          {msg.content}
-                        </div>
-                      </div>
-                    )
-                  }
-
-                  if (msg.isQuotaNotice) {
-                    return (
-                      <div
-                        key={msg.id}
-                        className="flex items-start gap-3 animate-fade-up"
-                      >
-                        <img
-                          src="/logo.png"
-                          alt="ONE7 AI"
-                          className="mt-0.5 h-7 w-7 shrink-0 rounded-lg bg-black object-cover ring-1 ring-white/[0.14]"
-                        />
-                        <div className="max-w-[88%] rounded-2xl border border-white/[0.2] bg-[#0D0D0D] px-4 py-3.5 text-sm leading-relaxed text-white sm:max-w-[80%]">
-                          <p className="whitespace-pre-wrap break-words text-white/90">
-                            {msg.content}
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => setModelPickerOpen(true)}
-                            className="mt-3 inline-flex h-9 items-center justify-center rounded-xl bg-white px-4 text-xs font-semibold text-black transition hover:bg-white/85 active:scale-[0.97]"
-                          >
-                            Switch Model
-                          </button>
-                        </div>
-                      </div>
-                    )
-                  }
-
-                  if (msg.isError) {
-                    return (
-                      <div
-                        key={msg.id}
-                        className="flex items-start gap-3 animate-fade-up"
-                      >
-                        <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/[0.1] text-white">
-                          <AlertCircle className="h-4 w-4" />
-                        </div>
-                        <div className="max-w-[88%] rounded-2xl border border-white/[0.2] bg-[#0A0A0A] px-4 py-3 text-sm leading-relaxed text-white sm:max-w-[80%]">
-                          <p className="whitespace-pre-wrap break-words">{msg.content}</p>
-                          {msg.retryText && (
-                            <button
-                              type="button"
-                              disabled={isStreaming}
-                              onClick={() =>
-                                sendMessage(msg.retryText, { retryErrorMsgId: msg.id })
-                              }
-                              className="mt-2.5 inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-white px-3 text-xs font-semibold text-black transition hover:bg-white/85 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
-                            >
-                              <RotateCcw className="h-3 w-3" />
-                              <span>Retry</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    )
-                  }
-
-                  return (
-                    <div
-                      key={msg.id}
-                      className="group flex items-start gap-3 animate-fade-up"
-                    >
-                      <img
-                        src="/logo.png"
-                        alt="ONE7 AI"
-                        className="mt-1 h-7 w-7 shrink-0 rounded-lg bg-black object-cover ring-1 ring-white/[0.14]"
-                      />
-                      <div className="min-w-0 max-w-[calc(100%-2.5rem)] flex-1">
-                        <div className="block w-full max-w-full overflow-hidden py-0.5">
-                          <MarkdownMessage
-                            content={msg.content}
-                            streaming={Boolean(msg.streaming)}
-                          />
-                        </div>
-
-                        {/* Mid-stream error notice if content was already partially streamed */}
-                        {msg.error && (
-                          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.2] bg-[#0A0A0A] px-3 py-2 text-xs text-white/90">
-                            <span className="flex min-w-0 items-start gap-2">
-                              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
-                              <span className="whitespace-pre-wrap break-words">
-                                {msg.error}
-                              </span>
-                            </span>
-                            {msg.retryText && (
-                              <button
-                                type="button"
-                                disabled={isStreaming}
-                                onClick={() =>
-                                  sendMessage(msg.retryText, { retryErrorMsgId: msg.id })
-                                }
-                                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg bg-white px-2.5 text-[11px] font-semibold text-black transition hover:bg-white/85 active:scale-[0.97] disabled:opacity-40"
-                              >
-                                <RotateCcw className="h-3 w-3" />
-                                <span>Retry</span>
-                              </button>
-                            )}
-                          </div>
-                        )}
-
-                        {/* Subtle copy & TTS actions */}
-                        {!msg.streaming && msg.content && (
-                          <div className="mt-1.5 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                            <button
-                              type="button"
-                              onClick={() => handleCopy(msg.id, msg.content)}
-                              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-white/45 transition hover:bg-[#141414] hover:text-white"
-                            >
-                              {copiedId === msg.id ? (
-                                <>
-                                  <Check className="h-3 w-3" />
-                                  <span>Copied</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Copy className="h-3 w-3" />
-                                  <span>Copy</span>
-                                </>
-                              )}
-                            </button>
-
-                            {isSpeechSynthesisSupported() && (
-                              <button
-                                type="button"
-                                onClick={() => handleSpeakMessage(msg.id, msg.content)}
-                                aria-label={
-                                  speakingMessageId === msg.id
-                                    ? 'Stop reading aloud'
-                                    : 'Read message aloud'
-                                }
-                                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition hover:bg-[#141414] hover:text-white ${
-                                  speakingMessageId === msg.id
-                                    ? 'text-white'
-                                    : 'text-white/45'
-                                }`}
-                              >
-                                {speakingMessageId === msg.id ? (
-                                  <>
-                                    <Square className="h-2.5 w-2.5 fill-current" />
-                                    <span>Stop</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Volume2 className="h-3 w-3" />
-                                    <span>Speak</span>
-                                  </>
-                                )}
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )
-                })}
+                {messages.map((msg) => (
+                  <ChatMessageRow
+                    key={msg.id}
+                    msg={msg}
+                    isCopied={copiedId === msg.id}
+                    isSpeaking={speakingMessageId === msg.id}
+                    isStreaming={isStreaming}
+                    canSpeak={speechSynthAvailable}
+                    onCopy={handleCopy}
+                    onSpeak={handleSpeakMessage}
+                    onRetry={handleRetryMessage}
+                    onSwitchModel={handleOpenModelPicker}
+                  />
+                ))}
                 <div ref={messagesEndRef} />
               </div>
             )}

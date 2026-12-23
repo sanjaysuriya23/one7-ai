@@ -32,6 +32,15 @@
     overflow-x: hidden;
     overscroll-behavior-y: none;
   }
+
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  [role="button"] {
+    touch-action: manipulation;
+  }
 }
 
 .signature-gradient-bg {

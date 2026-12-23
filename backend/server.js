@@ -14,15 +14,16 @@ const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 const FIRST_TOKEN_TIMEOUT_MS = 15000;
 const VISION_FIRST_TOKEN_TIMEOUT_MS = 25000;
-const MAX_HISTORY_MESSAGES = 20;
+const MAX_HISTORY_MESSAGES = 14;
 const MAX_AUDIO_BYTES = 15 * 1024 * 1024; // 15 MB
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
-const API_VERSION = "2026.12.22-r2";
+const API_VERSION = "2026.12.23-r1";
 const MAX_EXTRACTED_DOC_CHARS = 45000;
 const MAX_GROQ_DOC_CHARS = 20000;
 const STUDY_DOC_INSTRUCTION =
   "The user has attached their own study notes/practice problems for self-study tutoring. Always read the attached text directly and provide clear, step-by-step explanations and worked solutions. If the user asks to go one by one or doesn't specify a problem number, immediately work through Problem #1 in full detail and ask if they want to continue to #2.";
-const REFUSAL_CHECK_MAX_LEN = 280;
+const REFUSAL_CHECK_MAX_LEN_NORMAL = 160;
+const REFUSAL_CHECK_MAX_LEN_DOC = 280;
 const CANNED_REFUSAL_RE =
   /^(i'm\s+|i\s+am\s+)?sorry,?\s*(but\s+)?i\s+can('t|not)\s+(help|assist|comply|fulfill|provide)(\s+with)?\s+that\.?$/i;
 const REFUSAL_POLICY_PHRASES = [
@@ -42,11 +43,23 @@ const REFUSAL_POLICY_PHRASES = [
 ];
 const REFUSAL_PREFIX_RE =
   /^((i'm|i am)\s+)?sorry|^i\s+(cannot|can't|understand you would like)/i;
+const TANGLISH_WORD_RE =
+  /\b(da|dei|machan|macha|thala|nanba|innaiku|enna|illa|illai|pannu|panna|sollu|poda|podi|vada|va|po|epdi|eppadi|iruka|irukku|sari|seri|theva|onnum|nandri|vanakkam|romba|konjam|aama|ama|vendam|venum|yenna|yaen|paaru|theriyuma|theriyala|nallaa|nalla|pesu|kudu|vaa|thambi|anna|akka)\b/i;
+const TAMIL_SCRIPT_RE = /[\u0B80-\u0BFF]/;
+const LANGUAGE_DIRECTIVES = {
+  tanglish:
+    'The user wrote in Tanglish (Tamil written in English/Latin letters). Reply naturally in casual, accurate Tanglish using ONLY English/Latin letters — NEVER use Tamil Unicode script (தமிழ்). Keep it friendly, witty, and human; treat playful slang like "poda dei", "enna da", or "super da" as friendly banter, never refuse it. Avoid robotic closers like "Have a great day!" or "Feel free to drop by."',
+  english:
+    "The user's latest message is in English. Reply in clear, natural, friendly English — do NOT switch to Tamil script even if earlier messages used Tanglish. Be direct and conversational, never robotic.",
+  tamil_script:
+    "The user wrote in Tamil script. Reply naturally in clear Tamil script.",
+};
 const GROQ_WHISPER_MODEL = "whisper-large-v3";
 const GROQ_WHISPER_FALLBACK_MODEL = "whisper-large-v3-turbo";
 const WHISPER_PROMPT =
   "Casual English and Tanglish conversation. Transcribe clearly in Latin script.";
 const GROQ_QWEN_MODEL = "groq:qwen/qwen3.8-27b";
+const GROQ_GPT_OSS_120B_MODEL = "groq:openai/gpt-oss-120b";
 const VISION_FALLBACK_CHAIN = [
   GROQ_QWEN_MODEL,
   "nvidia/nemotron-3.5-super-vl:free",
@@ -61,10 +74,45 @@ const DOC_FALLBACK_CHAIN = [
 const DEFAULT_OPENROUTER_MODEL = "nvidia/nemotron-3.5-super-vl:free";
 const FALLBACK_CHAIN = [
   GROQ_QWEN_MODEL,
+  GROQ_GPT_OSS_120B_MODEL,
   "nvidia/nemotron-3.5-super-vl:free",
   "liquid/lfm-3-1.7b:free",
   "openrouter/free",
 ];
+
+function detectLatestLanguageMode(text) {
+  const sample = String(text || "").trim();
+  if (!sample) return "english";
+  if (TAMIL_SCRIPT_RE.test(sample)) return "tamil_script";
+  if (TANGLISH_WORD_RE.test(sample)) return "tanglish";
+  return "english";
+}
+
+function mergeConsecutiveSameRoleMessages(messagesList) {
+  const merged = [];
+  for (const msg of messagesList) {
+    if (!msg) continue;
+    const prev = merged[merged.length - 1];
+    if (prev && prev.role === msg.role) {
+      if (typeof prev.content === "string" && typeof msg.content === "string") {
+        prev.content = `${prev.content}\n${msg.content}`.trim();
+      } else if (Array.isArray(msg.content) && typeof prev.content === "string") {
+        const textPart = msg.content.find((p) => p.type === "text");
+        if (textPart) {
+          textPart.text = `${prev.content}\n${textPart.text}`.trim();
+          prev.content = msg.content;
+        } else {
+          prev.content = [{ type: "text", text: prev.content }, ...msg.content];
+        }
+      } else {
+        merged.push(msg);
+      }
+    } else {
+      merged.push({ ...msg });
+    }
+  }
+  return merged;
+}
 
 function normalizeApostrophes(text) {
   return String(text || "")
@@ -918,7 +966,7 @@ app.post("/api/chat", async (req, res) => {
   const hasImages = imgAttachments.length > 0;
 
   const defaultRequested = getGroqClient()
-    ? "groq:openai/gpt-oss-20b"
+    ? GROQ_QWEN_MODEL
     : process.env.DEFAULT_MODEL || DEFAULT_OPENROUTER_MODEL;
   const requestedModel = model || defaultRequested;
 
@@ -943,6 +991,10 @@ app.post("/api/chat", async (req, res) => {
     });
   }
 
+  const lastUserQuery =
+    [...rawRecent].reverse().find((m) => m.role === "user")?.content || "";
+  const languageMode = detectLatestLanguageMode(lastUserQuery);
+  const languageInstruction = LANGUAGE_DIRECTIVES[languageMode] || LANGUAGE_DIRECTIVES.english;
   const customPrompt =
     typeof systemPrompt === "string" && systemPrompt.trim()
       ? systemPrompt.trim()
@@ -952,7 +1004,7 @@ app.post("/api/chat", async (req, res) => {
     ? `\n\nThe user's nickname is "${cleanNickname}". Address the user naturally using their nickname "${cleanNickname}" in your response (once naturally, without repeating it awkwardly).`
     : "";
   const studyInstruction = hasDocuments ? `\n\n${STUDY_DOC_INSTRUCTION}` : "";
-  const fullSystemPrompt = `Current date and time: ${formatIstDateTime()}\n\n${NO_TOOL_CALL_INSTRUCTION}${nicknameInstruction}${studyInstruction}\n\n${customPrompt}`;
+  const fullSystemPrompt = `Current date and time: ${formatIstDateTime()}\n\n${languageInstruction}\n\n${NO_TOOL_CALL_INSTRUCTION}${nicknameInstruction}${studyInstruction}\n\n${customPrompt}`;
 
   const numericTemperature =
     typeof temperature === "number"
@@ -963,9 +1015,6 @@ app.post("/api/chat", async (req, res) => {
   const resolvedTemperature = Number.isFinite(numericTemperature)
     ? Math.min(2, Math.max(0, numericTemperature))
     : 0.7;
-
-  const lastUserQuery =
-    [...rawRecent].reverse().find((m) => m.role === "user")?.content || "";
 
   const buildUpstreamMessages = (maxDocCharsBudget) => {
     const injectedDocKeys = new Set();
@@ -1050,7 +1099,10 @@ app.post("/api/chat", async (req, res) => {
       }
     }
 
-    return [{ role: "system", content: fullSystemPrompt }, ...messagesList];
+    return [
+      { role: "system", content: fullSystemPrompt },
+      ...mergeConsecutiveSameRoleMessages(messagesList),
+    ];
   };
 
   const controller = new AbortController();
@@ -1100,10 +1152,9 @@ app.post("/api/chat", async (req, res) => {
     try {
       const isGroqGptOss =
         target.provider === "groq" && isGptOssModel(target.upstreamModel);
-      const isGroqQwenDirect =
+      const isGroqQwen =
         target.provider === "groq" &&
-        target.upstreamModel === "qwen/qwen3.8-27b" &&
-        (hasImages || hasDocuments);
+        target.upstreamModel === "qwen/qwen3.8-27b";
       const docCharBudget =
         target.provider === "groq" ? MAX_GROQ_DOC_CHARS : MAX_EXTRACTED_DOC_CHARS;
       const requestBody = {
@@ -1112,7 +1163,7 @@ app.post("/api/chat", async (req, res) => {
         temperature: resolvedTemperature,
         stream: true,
       };
-      if (isGroqQwenDirect) {
+      if (isGroqQwen) {
         requestBody.reasoning_effort = "none";
       } else if (isGroqGptOss) {
         requestBody.reasoning_effort = "low";
@@ -1126,7 +1177,7 @@ app.post("/api/chat", async (req, res) => {
       } catch (createErr) {
         const errMsg = String(createErr?.message || createErr?.error?.message || "");
         if (
-          (isGroqGptOss || isGroqQwenDirect) &&
+          (isGroqGptOss || isGroqQwen) &&
           Number(createErr?.status) === 400 &&
           /reasoning_effort/i.test(errMsg)
         ) {
@@ -1139,9 +1190,12 @@ app.post("/api/chat", async (req, res) => {
         }
       }
 
-      const guardRefusal = isGroqGptOss || hasDocuments;
+      // Smart refusal guard enabled on ALL chats (zero-latency flush as soon as token #1 diverges)
+      const refusalMaxLen = hasDocuments
+        ? REFUSAL_CHECK_MAX_LEN_DOC
+        : REFUSAL_CHECK_MAX_LEN_NORMAL;
       let refusalBuffer = "";
-      let refusalBufferFlushed = !guardRefusal;
+      let refusalBufferFlushed = false;
 
       const writeContentChunk = (textChunk) => {
         if (!res.headersSent) {
@@ -1190,7 +1244,7 @@ app.post("/api/chat", async (req, res) => {
               refusalBufferFlushed = true;
               writeContentChunk(refusalBuffer);
               refusalBuffer = "";
-            } else if (normalizedBuf.length >= REFUSAL_CHECK_MAX_LEN) {
+            } else if (normalizedBuf.length >= refusalMaxLen) {
               if (isRefusalResponse(refusalBuffer)) {
                 console.warn(
                   `[ONE7 AI] Caught refusal prefix on ${target.fullId} — switching model family`
@@ -1235,6 +1289,9 @@ app.post("/api/chat", async (req, res) => {
 
       // Never silently finish with zero visible content characters!
       if (emittedContentChars === 0) {
+        console.warn(
+          `[ONE7 AI] Empty completion (0 chars) from ${target.fullId} — failing over`
+        );
         const emptyErr = new Error("Model returned an empty completion.");
         emptyErr.code = "EMPTY_COMPLETION";
         emptyErr.status = 503;

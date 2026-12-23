@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
@@ -368,7 +368,7 @@ function stripToolCalls(text, streaming) {
   return cleaned.trimStart()
 }
 
-export default function MarkdownMessage({ content, streaming }) {
+function MarkdownMessageBase({ content, streaming }) {
   const sanitizedContent = normalizeMathDelimiters(stripToolCalls(content, streaming))
 
   return (
@@ -381,16 +381,32 @@ export default function MarkdownMessage({ content, streaming }) {
         >
           {sanitizedContent}
         </ReactMarkdown>
+      ) : streaming ? (
+        <span
+          aria-label="Thinking"
+          className="inline-flex items-center gap-1.5 py-2"
+        >
+          <span className="h-2 w-2 rounded-full bg-white/70 animate-pulse" />
+          <span
+            className="h-2 w-2 rounded-full bg-white/70 animate-pulse"
+            style={{ animationDelay: '0.18s' }}
+          />
+          <span
+            className="h-2 w-2 rounded-full bg-white/70 animate-pulse"
+            style={{ animationDelay: '0.36s' }}
+          />
+        </span>
       ) : null}
 
-      {streaming && (
+      {streaming && sanitizedContent && (
         <span
           aria-label="Streaming"
-          className={`inline-block h-4 w-1.5 rounded-full bg-white align-middle animate-cursor-blink ${
-            sanitizedContent ? 'mt-1.5' : 'my-0.5'
-          }`}
+          className="mt-1.5 inline-block h-4 w-1.5 rounded-full bg-white align-middle animate-cursor-blink"
         />
       )}
     </div>
   )
 }
+
+const MarkdownMessage = memo(MarkdownMessageBase)
+export default MarkdownMessage
