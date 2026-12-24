@@ -15,6 +15,7 @@ export const MODEL_GROUPS = [
         context: '131K',
         contextLength: 131072,
         specialty: 'Everyday Fast',
+        capabilities: { vision: false, reasoning: true, fast: true },
         quota5h: 150000,
       },
       {
@@ -26,6 +27,7 @@ export const MODEL_GROUPS = [
         context: '131K',
         contextLength: 131072,
         specialty: 'Flagship Reasoning',
+        capabilities: { vision: false, reasoning: true, fast: true },
         quota5h: 50000,
       },
       {
@@ -37,6 +39,7 @@ export const MODEL_GROUPS = [
         context: '131K',
         contextLength: 131072,
         specialty: 'Coding & Accuracy',
+        capabilities: { vision: true, reasoning: true, fast: true },
         quota5h: 100000,
       },
     ],
@@ -53,6 +56,7 @@ export const MODEL_GROUPS = [
         context: '1M',
         contextLength: 1000000,
         specialty: 'All-Rounder & Vision',
+        capabilities: { vision: true, reasoning: true, fast: false },
         quota5h: 120000,
       },
       {
@@ -64,6 +68,7 @@ export const MODEL_GROUPS = [
         context: '1M',
         contextLength: 1000000,
         specialty: 'Fast MoE',
+        capabilities: { vision: false, reasoning: false, fast: true },
         quota5h: 150000,
       },
       {
@@ -75,6 +80,7 @@ export const MODEL_GROUPS = [
         context: '262K',
         contextLength: 262144,
         specialty: 'Coding Agent',
+        capabilities: { vision: false, reasoning: true, fast: false },
         quota5h: 80000,
       },
       {
@@ -86,6 +92,7 @@ export const MODEL_GROUPS = [
         context: '256K',
         contextLength: 256000,
         specialty: 'Fast Reasoning',
+        capabilities: { vision: false, reasoning: true, fast: true },
         quota5h: 100000,
       },
       {
@@ -97,6 +104,7 @@ export const MODEL_GROUPS = [
         context: '262K',
         contextLength: 262144,
         specialty: 'Lightweight',
+        capabilities: { vision: false, reasoning: false, fast: true },
         quota5h: 250000,
       },
       {
@@ -108,6 +116,7 @@ export const MODEL_GROUPS = [
         context: '200K',
         contextLength: 200000,
         specialty: 'Fallback',
+        capabilities: { vision: true, reasoning: true, fast: false },
         quota5h: 150000,
       },
     ],
@@ -138,4 +147,54 @@ export function groupModels(catalog = MODELS) {
     groups.set(key, bucket)
   }
   return Array.from(groups.entries()).map(([label, models]) => ({ label, models }))
+}
+
+function formatContextBadge(contextLength) {
+  const n = Number(contextLength) || 0
+  if (n >= 1000000) return `${Math.round(n / 1000000)}M`
+  if (n >= 1000) return `${Math.round(n / 1000)}K`
+  return ''
+}
+
+function formatProviderName(provider) {
+  const raw = String(provider || '').toLowerCase()
+  if (raw === 'groq') return 'Groq LPU'
+  if (raw === 'openrouter') return 'OpenRouter'
+  return provider || 'OpenRouter'
+}
+
+export function mergeRemoteModels(remoteList) {
+  if (!Array.isArray(remoteList) || remoteList.length === 0) return MODELS
+  const merged = []
+  const seen = new Set()
+
+  for (const remote of remoteList) {
+    if (!remote || typeof remote.id !== 'string' || !remote.id.trim()) continue
+    const local = MODEL_BY_ID.get(remote.id)
+    const providerLabel = local?.provider || formatProviderName(remote.provider)
+    const groupLabel =
+      local?.group || (String(remote.provider).toLowerCase() === 'groq' ? 'Ultra-Fast' : 'Long-Context Open Source')
+    merged.push({
+      id: remote.id,
+      label: local?.label || remote.name || remote.id,
+      shortLabel: local?.shortLabel || remote.name || remote.id,
+      provider: providerLabel,
+      speed: local?.speed || (remote.capabilities?.fast ? 'Fast' : 'Free'),
+      context: local?.context || formatContextBadge(remote.contextLength),
+      contextLength: remote.contextLength || local?.contextLength || 131072,
+      specialty: local?.specialty || (remote.capabilities?.vision ? 'Vision & Chat' : 'General'),
+      capabilities: remote.capabilities || local?.capabilities || {},
+      quota5h: local?.quota5h || 100000,
+      group: groupLabel,
+    })
+    seen.add(remote.id)
+  }
+
+  for (const local of MODELS) {
+    if (!seen.has(local.id)) {
+      merged.push(local)
+    }
+  }
+
+  return merged
 }

@@ -225,11 +225,31 @@ export default function ModelPicker({
                             </div>
                           </div>
 
-                          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-white/50">
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-white/50">
                             <span className="truncate">{m.specialty}</span>
                             <span className="text-white/25">·</span>
                             <span className="shrink-0">{m.provider}</span>
                           </div>
+
+                          {m.capabilities && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                              {m.capabilities.vision && (
+                                <span className="rounded-md border border-white/[0.16] bg-black px-1.5 py-0.5 text-[9px] font-medium tracking-wide text-white/80 uppercase">
+                                  Vision
+                                </span>
+                              )}
+                              {m.capabilities.fast && (
+                                <span className="rounded-md border border-white/[0.16] bg-black px-1.5 py-0.5 text-[9px] font-medium tracking-wide text-white/80 uppercase">
+                                  Fast
+                                </span>
+                              )}
+                              {m.capabilities.reasoning && (
+                                <span className="rounded-md border border-white/[0.16] bg-black px-1.5 py-0.5 text-[9px] font-medium tracking-wide text-white/80 uppercase">
+                                  Reasoning
+                                </span>
+                              )}
+                            </div>
+                          )}
 
                           <div className="mt-2 flex items-center gap-2">
                             <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/[0.1]">

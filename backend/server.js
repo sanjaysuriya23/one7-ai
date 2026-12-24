@@ -5,6 +5,7 @@ import cors from "cors";
 import express from "express";
 import accountRouter from "./src/routes/account.js";
 import chatRouter from "./src/routes/chat.js";
+import feedbackRouter from "./src/routes/feedback.js";
 import filesRouter from "./src/routes/files.js";
 import healthRouter from "./src/routes/health.js";
 import modelsRouter from "./src/routes/models.js";
@@ -21,6 +22,7 @@ app.use("/api", modelsRouter);
 app.use("/api", accountRouter);
 app.use("/api", voiceRouter);
 app.use("/api", filesRouter);
+app.use("/api", feedbackRouter);
 app.use("/api", chatRouter);
 
 export { app };

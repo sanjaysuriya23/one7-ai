@@ -7,16 +7,21 @@ import {
   AudioLines,
   Check,
   Copy,
+  Download,
   FileText,
   Image as ImageIcon,
   Loader2,
   Mic,
   PanelLeft,
   Paperclip,
+  Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
   Settings,
   Square,
+  ThumbsDown,
+  ThumbsUp,
   Volume2,
   X,
 } from 'lucide-react'
@@ -36,6 +41,7 @@ import {
   MODELS,
   getModelMeta,
   getValidModelId,
+  mergeRemoteModels,
 } from './data/models'
 import {
   clearAllCloudConversations,
@@ -128,7 +134,7 @@ async function compressImageIfNeeded(file) {
   })
 }
 
-const APP_BUILD = '2026.12.23-r1'
+const APP_BUILD = '2026.12.24-r1'
 const DEFAULT_API_BASE = import.meta.env.PROD
   ? 'https://one7-ai-api.onrender.com'
   : 'http://localhost:5000'
@@ -154,11 +160,74 @@ const ChatMessageRow = memo(function ChatMessageRow({
   onCopy,
   onSpeak,
   onRetry,
+  onEditResend,
+  onRegenerate,
+  onFeedback,
   onSwitchModel,
 }) {
+  const [isEditing, setIsEditing] = useState(false)
+  const [editDraft, setEditDraft] = useState('')
+
+  const startEdit = () => {
+    setEditDraft(msg.content || '')
+    setIsEditing(true)
+  }
+
+  const cancelEdit = () => {
+    setIsEditing(false)
+    setEditDraft('')
+  }
+
+  const submitEdit = (e) => {
+    e?.preventDefault?.()
+    const cleaned = editDraft.trim()
+    if (!cleaned || isStreaming) return
+    setIsEditing(false)
+    onEditResend?.(msg.id, cleaned)
+  }
+
   if (msg.role === 'user') {
+    if (isEditing) {
+      return (
+        <div className="flex justify-end animate-fade-up">
+          <form
+            onSubmit={submitEdit}
+            className="w-full max-w-[92%] rounded-2xl border border-white/30 bg-[#141414] p-3 sm:max-w-[78%]"
+          >
+            <textarea
+              autoFocus
+              rows={Math.min(8, Math.max(2, editDraft.split('\n').length))}
+              value={editDraft}
+              onChange={(e) => setEditDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') cancelEdit()
+              }}
+              aria-label="Edit message"
+              className="w-full resize-y bg-transparent text-[15px] leading-relaxed text-white outline-none placeholder-white/40"
+            />
+            <div className="mt-2.5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={cancelEdit}
+                className="inline-flex h-8 items-center rounded-lg border border-white/[0.16] px-3 text-xs font-medium text-white/75 transition hover:bg-white/[0.08] hover:text-white"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!editDraft.trim() || isStreaming}
+                className="inline-flex h-8 items-center rounded-lg bg-white px-3 text-xs font-semibold text-black transition hover:bg-white/85 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Save &amp; Send
+              </button>
+            </div>
+          </form>
+        </div>
+      )
+    }
+
     return (
-      <div className="flex justify-end animate-fade-up">
+      <div className="group flex flex-col items-end animate-fade-up">
         <div className="max-w-[85%] rounded-2xl rounded-br-md border border-white/[0.14] bg-[#141414] px-4 py-3 text-[15px] leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-white sm:max-w-[75%]">
           {Array.isArray(msg.attachments) && msg.attachments.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-1.5">
@@ -192,6 +261,18 @@ const ChatMessageRow = memo(function ChatMessageRow({
           )}
           {msg.content}
         </div>
+        {!isStreaming && (
+          <button
+            type="button"
+            onClick={startEdit}
+            title="Edit and resend"
+            aria-label="Edit and resend message"
+            className="mt-1 inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-white/40 opacity-70 transition hover:bg-[#141414] hover:text-white md:opacity-0 md:group-hover:opacity-100 focus:opacity-100"
+          >
+            <Pencil className="h-3 w-3" />
+            <span>Edit</span>
+          </button>
+        )}
       </div>
     )
   }
@@ -282,7 +363,7 @@ const ChatMessageRow = memo(function ChatMessageRow({
         )}
 
         {!msg.streaming && msg.content && (
-          <div className="mt-1.5 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+          <div className="mt-1.5 flex flex-wrap items-center gap-1 opacity-80 transition-opacity md:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100">
             <button
               type="button"
               onClick={() => onCopy(msg.id, msg.content)}
@@ -323,6 +404,44 @@ const ChatMessageRow = memo(function ChatMessageRow({
                 )}
               </button>
             )}
+
+            <button
+              type="button"
+              disabled={isStreaming}
+              onClick={() => onRegenerate?.(msg.id)}
+              title="Regenerate with selected model"
+              aria-label="Regenerate response"
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-white/45 transition hover:bg-[#141414] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <RefreshCw className="h-3 w-3" />
+              <span>Regenerate</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onFeedback?.(msg.id, msg.feedback === 'up' ? null : 'up')}
+              title="Helpful"
+              aria-label="Thumbs up"
+              aria-pressed={msg.feedback === 'up'}
+              className={`inline-flex items-center rounded-md p-1 transition hover:bg-[#141414] hover:text-white ${
+                msg.feedback === 'up' ? 'bg-white text-black hover:bg-white/90 hover:text-black' : 'text-white/40'
+              }`}
+            >
+              <ThumbsUp className="h-3 w-3" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onFeedback?.(msg.id, msg.feedback === 'down' ? null : 'down')}
+              title="Not helpful"
+              aria-label="Thumbs down"
+              aria-pressed={msg.feedback === 'down'}
+              className={`inline-flex items-center rounded-md p-1 transition hover:bg-[#141414] hover:text-white ${
+                msg.feedback === 'down' ? 'bg-white text-black hover:bg-white/90 hover:text-black' : 'text-white/40'
+              }`}
+            >
+              <ThumbsDown className="h-3 w-3" />
+            </button>
           </div>
         )}
       </div>
@@ -393,6 +512,7 @@ function loadConversations() {
           id: item.id,
           title: typeof item.title === 'string' && item.title.trim() ? item.title : 'New Chat',
           model: getValidModelId(item.model),
+          archived: Boolean(item.archived),
           updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : Date.now(),
           messages: item.messages
             .filter((msg) => msg && typeof msg.role === 'string')
@@ -480,6 +600,7 @@ export default function App() {
   const [nickname, setNickname] = useState(() => loadNickname())
   const [isSyncingCloud, setIsSyncingCloud] = useState(false)
   const [input, setInput] = useState('')
+  const [catalogModels, setCatalogModels] = useState(MODELS)
   const [model, setModel] = useState(() => getValidModelId(DEFAULT_MODEL))
   const [isStreaming, setIsStreaming] = useState(false)
   const [copiedId, setCopiedId] = useState(null)
@@ -1292,6 +1413,7 @@ export default function App() {
           id: chat.id,
           title: chat.title,
           model: chat.model,
+          archived: Boolean(chat.archived),
           updatedAt: chat.updatedAt,
           messages: chat.messages.map((msg) => {
             const safeAttachments = Array.isArray(msg.attachments)
@@ -1354,6 +1476,23 @@ export default function App() {
       active = false
     }
   }, [activeChatId])
+
+  // Fetch dynamic model catalog from GET /api/models on startup (falls back to static MODELS)
+  useEffect(() => {
+    let active = true
+    fetch(`${API_BASE}/api/models`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !Array.isArray(data?.models) || data.models.length === 0) return
+        setCatalogModels(mergeRemoteModels(data.models))
+      })
+      .catch(() => {
+        // Silent fallback to static catalog when offline or Render sleeping
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   // Poll backend health & keep Render warm (mount, resume, and every 9 min while active)
   useEffect(() => {
@@ -1719,10 +1858,10 @@ export default function App() {
 
   const sendMessage = useCallback(
     async (rawText, options = {}) => {
-      const { retryErrorMsgId = null } = options
+      const { retryErrorMsgId = null, overrideMessages = null } = options
       if (isSendingRef.current) return
 
-      const activeAttachments = retryErrorMsgId ? [] : attachments
+      const activeAttachments = retryErrorMsgId || overrideMessages ? [] : attachments
       const hasAttachments = activeAttachments.length > 0
       const hasImages = activeAttachments.some((item) => item.type === 'image')
       const trimmed = String(rawText || '').trim()
@@ -1762,9 +1901,10 @@ export default function App() {
       const existingChat = activeChatId
         ? conversations.find((c) => c.id === activeChatId)
         : null
-      const priorMessages = (existingChat?.messages || []).filter(
-        (m) => m.id !== retryErrorMsgId,
-      )
+      const priorMessages = overrideMessages
+        ? overrideMessages
+        : (existingChat?.messages || []).filter((m) => m.id !== retryErrorMsgId)
+      const isFirstTurnInChat = priorMessages.length === 0 && !overrideMessages && !retryErrorMsgId
       const conversationTitle =
         existingChat?.title && existingChat.title !== 'New Chat'
           ? existingChat.title
@@ -1835,16 +1975,17 @@ export default function App() {
 
       const assistantMessage = createMessage('assistant', '', { streaming: true })
 
-      const historyPayload = retryErrorMsgId
-        ? priorMessages
-            .filter((msg) => !msg.isError && msg.content)
-            .map(({ role, content: msgContent }) => ({ role, content: msgContent }))
-        : [
-            ...priorMessages
+      const historyPayload =
+        retryErrorMsgId || overrideMessages
+          ? priorMessages
               .filter((msg) => !msg.isError && msg.content)
-              .map(({ role, content: msgContent }) => ({ role, content: msgContent })),
-            { role: 'user', content },
-          ]
+              .map(({ role, content: msgContent }) => ({ role, content: msgContent }))
+          : [
+              ...priorMessages
+                .filter((msg) => !msg.isError && msg.content)
+                .map(({ role, content: msgContent }) => ({ role, content: msgContent })),
+              { role: 'user', content },
+            ]
 
       // Always re-attach IndexedDB + in-memory + message documents so mobile follow-up turns never lose PDF context
       const storedDocs = await getChatDocs(targetChatId)
@@ -1881,11 +2022,13 @@ export default function App() {
                     model,
                     title: conversationTitle,
                     updatedAt: now,
-                    messages: [
-                      ...chat.messages.filter((m) => m.id !== retryErrorMsgId),
-                      ...(retryErrorMsgId ? [] : [userMessage]),
-                      assistantMessage,
-                    ],
+                    messages: overrideMessages
+                      ? [...overrideMessages, assistantMessage]
+                      : [
+                          ...chat.messages.filter((m) => m.id !== retryErrorMsgId),
+                          ...(retryErrorMsgId ? [] : [userMessage]),
+                          assistantMessage,
+                        ],
                   }
                 : chat,
             ),
@@ -2207,6 +2350,36 @@ export default function App() {
             })
           }
 
+          // Non-blocking AI auto-title after the first assistant reply on a new chat
+          if (isFirstTurnInChat) {
+            fetch(`${API_BASE}/api/chat/title`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ prompt: content, reply: accumulated.slice(0, 320) }),
+            })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((data) => {
+                const nextTitle = typeof data?.title === 'string' ? data.title.trim() : ''
+                if (!nextTitle || nextTitle === 'New Chat') return
+                setConversations((prev) =>
+                  prev.map((c) =>
+                    c.id === targetChatId ? { ...c, title: nextTitle } : c,
+                  ),
+                )
+                if (userIdRef.current) {
+                  updateCloudConversation({
+                    id: targetChatId,
+                    userId: userIdRef.current,
+                    title: nextTitle,
+                    updatedAt: Date.now(),
+                  })
+                }
+              })
+              .catch(() => {
+                // Keep fallback prompt title silently
+              })
+          }
+
           if (liveVoiceOpenRef.current) {
             setLiveReplyPreview(accumulated)
             if (!voiceMutedRef.current && isSpeechSynthesisSupported()) {
@@ -2324,6 +2497,126 @@ export default function App() {
     sendMessageRef.current?.(retryText, { retryErrorMsgId })
   }, [])
 
+  const handleEditResend = useCallback(
+    (msgId, newText) => {
+      if (!activeChatId || isStreaming) return
+      const targetChat = conversations.find((c) => c.id === activeChatId)
+      if (!targetChat) return
+      const idx = targetChat.messages.findIndex((m) => m.id === msgId)
+      if (idx === -1) return
+      const updatedUserMsg = { ...targetChat.messages[idx], content: newText }
+      const truncated = [...targetChat.messages.slice(0, idx), updatedUserMsg]
+      sendMessageRef.current?.(newText, { overrideMessages: truncated })
+    },
+    [activeChatId, conversations, isStreaming],
+  )
+
+  const handleRegenerateMessage = useCallback(
+    (assistantMsgId) => {
+      if (!activeChatId || isStreaming) return
+      const targetChat = conversations.find((c) => c.id === activeChatId)
+      if (!targetChat) return
+      const idx = targetChat.messages.findIndex((m) => m.id === assistantMsgId)
+      if (idx === -1) return
+      const precedingSlice = targetChat.messages.slice(0, idx)
+      const lastUser = [...precedingSlice].reverse().find((m) => m.role === 'user')
+      if (!lastUser?.content) return
+      sendMessageRef.current?.(lastUser.content, { overrideMessages: precedingSlice })
+    },
+    [activeChatId, conversations, isStreaming],
+  )
+
+  const handleFeedbackMessage = useCallback(
+    (msgId, rating) => {
+      if (!activeChatId) return
+      setConversations((prev) =>
+        prev.map((chat) =>
+          chat.id === activeChatId
+            ? {
+                ...chat,
+                messages: chat.messages.map((m) =>
+                  m.id === msgId ? { ...m, feedback: rating } : m,
+                ),
+              }
+            : chat,
+        ),
+      )
+      fetch(`${API_BASE}/api/feedback`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messageId: msgId,
+          conversationId: activeChatId,
+          rating,
+          model,
+        }),
+      }).catch(() => {
+        // Non-blocking feedback
+      })
+    },
+    [activeChatId, model],
+  )
+
+  const handleRenameChat = useCallback((chatId, newTitle) => {
+    const cleaned = String(newTitle || '').trim().slice(0, 80)
+    if (!cleaned) return
+    setConversations((prev) =>
+      prev.map((chat) => (chat.id === chatId ? { ...chat, title: cleaned } : chat)),
+    )
+    if (userIdRef.current) {
+      updateCloudConversation({
+        id: chatId,
+        userId: userIdRef.current,
+        title: cleaned,
+        updatedAt: Date.now(),
+      })
+    }
+  }, [])
+
+  const handleToggleArchiveChat = useCallback((chatId) => {
+    setConversations((prev) =>
+      prev.map((chat) =>
+        chat.id === chatId ? { ...chat, archived: !chat.archived } : chat,
+      ),
+    )
+  }, [])
+
+  const handleExportChat = useCallback(
+    (chatId, format = 'md') => {
+      const target = conversations.find((c) => c.id === chatId)
+      if (!target || target.messages.length === 0) return
+      const title = target.title || 'ONE7 AI Chat'
+      const lines =
+        format === 'txt'
+          ? [title, '='.repeat(title.length), '']
+          : [`# ${title}`, '']
+      for (const msg of target.messages) {
+        const speaker = msg.role === 'assistant' ? 'ONE7 AI' : 'You'
+        if (format === 'txt') {
+          lines.push(`${speaker}:\n${msg.content || ''}\n`)
+        } else {
+          lines.push(`### ${speaker}\n\n${msg.content || ''}\n`)
+        }
+      }
+      const mime = format === 'txt' ? 'text/plain;charset=utf-8' : 'text/markdown;charset=utf-8'
+      const slug = title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 40) || 'one7-chat'
+      const blob = new Blob([lines.join('\n')], { type: mime })
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `${slug}.${format}`
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    },
+    [conversations],
+  )
+
   const handleOpenModelPicker = useCallback(() => {
     setModelPickerOpen(true)
   }, [])
@@ -2368,6 +2661,9 @@ export default function App() {
         onCloseMobile={() => setMobileSidebarOpen(false)}
         onSelectChat={handleSelectChat}
         onNewChat={handleNewChat}
+        onRenameChat={handleRenameChat}
+        onToggleArchiveChat={handleToggleArchiveChat}
+        onExportChat={handleExportChat}
         onDeleteChat={handleDeleteChat}
         onOpenAuth={() => openAuthModal('signin')}
         onSignOut={handleSignOut}
@@ -2416,7 +2712,7 @@ export default function App() {
             <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 sm:gap-2">
               {/* Custom B&W Model Selector (Bottom sheet on mobile, popover on desktop) */}
               <ModelPicker
-                models={MODELS}
+                models={catalogModels}
                 value={model}
                 disabled={isStreaming}
                 quotaMap={quotaMap}
@@ -2424,6 +2720,19 @@ export default function App() {
                 onOpenChange={setModelPickerOpen}
                 onChange={handleModelChange}
               />
+
+              {/* Subtle Export button when active chat has messages */}
+              {activeChatId && messages.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleExportChat(activeChatId, 'md')}
+                  title="Export chat as Markdown"
+                  aria-label="Export chat as Markdown"
+                  className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white/75 transition hover:bg-[#141414] hover:text-white active:scale-[0.95] sm:inline-flex"
+                >
+                  <Download className="h-[19px] w-[19px]" />
+                </button>
+              )}
 
               {/* Settings button (44x44 tap target) */}
               <button
@@ -2484,6 +2793,9 @@ export default function App() {
                     onCopy={handleCopy}
                     onSpeak={handleSpeakMessage}
                     onRetry={handleRetryMessage}
+                    onEditResend={handleEditResend}
+                    onRegenerate={handleRegenerateMessage}
+                    onFeedback={handleFeedbackMessage}
                     onSwitchModel={handleOpenModelPicker}
                   />
                 ))}

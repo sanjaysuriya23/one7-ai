@@ -1,4 +1,4 @@
-export const API_VERSION = "2026.12.23-r1";
+export const API_VERSION = "2026.12.24-r1";
 
 export const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";

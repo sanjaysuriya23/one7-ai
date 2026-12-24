@@ -5,6 +5,10 @@ import {
   mergeConsecutiveSameRoleMessages,
   sliceDocumentSmartly,
 } from "../src/services/docSlicer.js";
+import {
+  MAX_SUMMARY_WORDS,
+  manageConversationContext,
+} from "../src/services/contextManager.js";
 import { detectLatestLanguageMode } from "../src/services/languageMirror.js";
 import { isRefusalResponse } from "../src/services/refusalGuard.js";
 import { app } from "../server.js";
@@ -126,8 +130,46 @@ describe("docSlicer.mergeConsecutiveSameRoleMessages", () => {
   });
 });
 
+describe("contextManager.manageConversationContext", () => {
+  it("keeps full window when <= 14 messages and compacts older messages when > 14", async () => {
+    const shortHistory = Array.from({ length: 8 }, (_, idx) => ({
+      role: idx % 2 === 0 ? "user" : "assistant",
+      content: `Turn ${idx + 1}`,
+    }));
+    const shortResult = await manageConversationContext(shortHistory);
+    assert.equal(shortResult.recentMessages.length, 8);
+    assert.equal(shortResult.summarizedCount, 0);
+    assert.equal(shortResult.summary, "");
+
+    const longHistory = Array.from({ length: 18 }, (_, idx) => ({
+      role: idx % 2 === 0 ? "user" : "assistant",
+      content: `Message ${idx + 1}: important study topic details.`,
+    }));
+    const longResult = await manageConversationContext(longHistory);
+    assert.equal(longResult.recentMessages.length, 12);
+    assert.equal(longResult.summarizedCount, 6);
+    assert.ok(longResult.summary.includes("Message 1"));
+    assert.ok(longResult.summary.split(/\s+/).length <= MAX_SUMMARY_WORDS + 1);
+  });
+
+  it("falls back gracefully if summarizeFn throws or times out", async () => {
+    const longHistory = Array.from({ length: 16 }, (_, idx) => ({
+      role: idx % 2 === 0 ? "user" : "assistant",
+      content: `Question ${idx + 1}`,
+    }));
+    const res = await manageConversationContext(longHistory, {
+      summarizeFn: async () => {
+        throw new Error("429 rate limited");
+      },
+    });
+    assert.equal(res.recentMessages.length, 12);
+    assert.equal(res.strategy, "compact-bullets");
+    assert.ok(res.summary.includes("Question 1"));
+  });
+});
+
 describe("Express HTTP smoke tests", () => {
-  it("serves GET /api/health and GET /api/models on an ephemeral port", async () => {
+  it("serves GET /api/health, GET /api/models (with capabilities), and POST /api/feedback", async () => {
     const server = await new Promise((resolve) => {
       const s = app.listen(0, () => resolve(s));
     });
@@ -147,15 +189,37 @@ describe("Express HTTP smoke tests", () => {
       const modelsBody = await modelsRes.json();
       assert.equal(modelsBody.status, "ok");
       assert.ok(Array.isArray(modelsBody.models) && modelsBody.models.length > 0);
-      assert.ok(
-        modelsBody.models.some((m) => m.id === DEFAULT_MODEL_ID),
-        "defaultModel must exist in model catalog"
-      );
-      assert.equal(
-        typeof modelsBody.defaultModel,
-        "string"
-      );
+      const defaultEntry = modelsBody.models.find((m) => m.id === DEFAULT_MODEL_ID);
+      assert.ok(defaultEntry, "defaultModel must exist in model catalog");
+      assert.equal(typeof defaultEntry.capabilities?.vision, "boolean");
+      assert.equal(typeof defaultEntry.capabilities?.fast, "boolean");
+      assert.equal(typeof defaultEntry.capabilities?.reasoning, "boolean");
+      assert.equal(typeof modelsBody.defaultModel, "string");
       assert.ok(modelsBody.defaultModel.length > 0);
+
+      // Feedback validation + success
+      const badFbRes = await fetch(`${baseUrl}/api/feedback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messageId: "msg-1", rating: "invalid" }),
+      });
+      assert.equal(badFbRes.status, 400);
+
+      const okFbRes = await fetch(`${baseUrl}/api/feedback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messageId: "msg-1",
+          conversationId: "conv-1",
+          rating: "up",
+          model: DEFAULT_MODEL_ID,
+        }),
+      });
+      assert.equal(okFbRes.status, 200);
+      const fbBody = await okFbRes.json();
+      assert.equal(fbBody.ok, true);
+      assert.equal(fbBody.recorded, true);
+      assert.equal(fbBody.rating, "up");
     } finally {
       await new Promise((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));

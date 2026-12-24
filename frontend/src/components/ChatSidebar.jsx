@@ -1,11 +1,20 @@
+import { useMemo, useState } from 'react'
 import {
+  Archive,
+  ArchiveRestore,
+  Check,
+  ChevronDown,
+  ChevronRight,
   Cloud,
   CloudOff,
+  Download,
   Loader2,
   LogIn,
   LogOut,
   MessageSquare,
+  Pencil,
   Plus,
+  Search,
   Trash2,
   X,
 } from 'lucide-react'
@@ -27,6 +36,21 @@ function formatRelativeTime(timestamp) {
   })
 }
 
+function buildSearchSnippet(messages, lowerQuery) {
+  if (!lowerQuery || !Array.isArray(messages)) return ''
+  for (const msg of messages) {
+    const content = typeof msg?.content === 'string' ? msg.content : ''
+    const idx = content.toLowerCase().indexOf(lowerQuery)
+    if (idx === -1) continue
+    const start = Math.max(0, idx - 22)
+    const end = Math.min(content.length, idx + lowerQuery.length + 42)
+    const prefix = start > 0 ? '…' : ''
+    const suffix = end < content.length ? '…' : ''
+    return `${prefix}${content.slice(start, end).replace(/\s+/g, ' ').trim()}${suffix}`
+  }
+  return ''
+}
+
 export default function ChatSidebar({
   conversations,
   activeChatId,
@@ -38,10 +62,216 @@ export default function ChatSidebar({
   onCloseMobile,
   onSelectChat,
   onNewChat,
+  onRenameChat,
+  onToggleArchiveChat,
+  onExportChat,
   onDeleteChat,
   onOpenAuth,
   onSignOut,
 }) {
+  const [searchQuery, setSearchQuery] = useState('')
+  const [editingChatId, setEditingChatId] = useState(null)
+  const [renameDraft, setRenameDraft] = useState('')
+  const [archivedExpanded, setArchivedExpanded] = useState(false)
+
+  const lowerQuery = searchQuery.trim().toLowerCase()
+
+  const { activeChats, archivedChats } = useMemo(() => {
+    const active = []
+    const archived = []
+
+    for (const chat of conversations) {
+      const titleMatch = (chat.title || 'New Chat').toLowerCase().includes(lowerQuery)
+      const snippet = lowerQuery && !titleMatch ? buildSearchSnippet(chat.messages, lowerQuery) : ''
+      if (lowerQuery && !titleMatch && !snippet) continue
+
+      const entry = { chat, snippet }
+      if (chat.archived) archived.push(entry)
+      else active.push(entry)
+    }
+
+    return { activeChats: active, archivedChats: archived }
+  }, [conversations, lowerQuery])
+
+  const startRename = (chat) => {
+    setEditingChatId(chat.id)
+    setRenameDraft(chat.title || 'New Chat')
+  }
+
+  const cancelRename = () => {
+    setEditingChatId(null)
+    setRenameDraft('')
+  }
+
+  const commitRename = (chatId) => {
+    const cleaned = renameDraft.trim()
+    if (cleaned) {
+      onRenameChat?.(chatId, cleaned.slice(0, 80))
+    }
+    cancelRename()
+  }
+
+  const renderChatRow = ({ chat, snippet }) => {
+    const isActive = chat.id === activeChatId
+    const isEditing = editingChatId === chat.id
+
+    if (isEditing) {
+      return (
+        <li
+          key={chat.id}
+          className="rounded-xl border border-white/25 bg-[#141414] p-2"
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              commitRename(chat.id)
+            }}
+            className="flex items-center gap-1.5"
+          >
+            <input
+              type="text"
+              autoFocus
+              maxLength={80}
+              value={renameDraft}
+              onChange={(e) => setRenameDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') cancelRename()
+              }}
+              aria-label="Rename conversation"
+              className="h-8 min-w-0 flex-1 rounded-lg border border-white/[0.16] bg-black px-2.5 text-xs text-white outline-none focus:border-white/55"
+            />
+            <button
+              type="submit"
+              aria-label="Save title"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-black transition hover:bg-white/85"
+            >
+              <Check className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={cancelRename}
+              aria-label="Cancel rename"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white/60 transition hover:bg-white/[0.1] hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </form>
+        </li>
+      )
+    }
+
+    return (
+      <li key={chat.id} className="group relative">
+        <button
+          type="button"
+          onClick={() => onSelectChat(chat.id)}
+          className={`relative flex w-full flex-col rounded-xl border px-3 py-2.5 text-left transition ${
+            isActive
+              ? 'border-white/[0.16] bg-[#141414] text-white'
+              : 'border-transparent bg-transparent text-white/65 hover:bg-white/[0.05] hover:text-white'
+          }`}
+        >
+          {isActive && (
+            <span
+              aria-hidden="true"
+              className="absolute top-2 bottom-2 left-0 w-0.5 rounded-r-full bg-white"
+            />
+          )}
+
+          <div className="flex w-full items-center gap-2.5">
+            <MessageSquare
+              className={`h-3.5 w-3.5 shrink-0 transition ${
+                isActive
+                  ? 'text-white'
+                  : 'text-white/35 group-hover:text-white/65'
+              }`}
+            />
+            <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+              <p className="truncate text-[13px] font-medium leading-snug">
+                {chat.title || 'New Chat'}
+              </p>
+              <span className="shrink-0 text-[10px] text-white/35">
+                {formatRelativeTime(chat.updatedAt)}
+              </span>
+            </div>
+          </div>
+
+          {snippet && (
+            <p className="mt-1 truncate pl-6 text-[11px] text-white/45">
+              {snippet}
+            </p>
+          )}
+        </button>
+
+        {/* Quick chat management actions (visible on active, hover, or focus) */}
+        <div
+          className={`mt-0.5 flex items-center justify-end gap-0.5 pr-1 transition ${
+            isActive
+              ? 'opacity-100'
+              : 'opacity-70 md:hidden md:group-hover:flex md:opacity-100'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              startRename(chat)
+            }}
+            title="Rename chat"
+            aria-label={`Rename conversation ${chat.title || 'New Chat'}`}
+            className="rounded-md p-1.5 text-white/45 transition hover:bg-white/[0.1] hover:text-white"
+          >
+            <Pencil className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onExportChat?.(chat.id, 'md')
+            }}
+            title="Export as Markdown"
+            aria-label={`Export conversation ${chat.title || 'New Chat'}`}
+            className="rounded-md p-1.5 text-white/45 transition hover:bg-white/[0.1] hover:text-white"
+          >
+            <Download className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onToggleArchiveChat?.(chat.id)
+            }}
+            title={chat.archived ? 'Unarchive chat' : 'Archive chat'}
+            aria-label={
+              chat.archived
+                ? `Unarchive conversation ${chat.title || 'New Chat'}`
+                : `Archive conversation ${chat.title || 'New Chat'}`
+            }
+            className="rounded-md p-1.5 text-white/45 transition hover:bg-white/[0.1] hover:text-white"
+          >
+            {chat.archived ? (
+              <ArchiveRestore className="h-3 w-3" />
+            ) : (
+              <Archive className="h-3 w-3" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onDeleteChat(chat.id)
+            }}
+            title={`Delete "${chat.title || 'New Chat'}"`}
+            aria-label={`Delete conversation ${chat.title || 'New Chat'}`}
+            className="rounded-md p-1.5 text-white/45 transition hover:bg-white/[0.12] hover:text-white"
+          >
+            <Trash2 className="h-3 w-3" />
+          </button>
+        </div>
+      </li>
+    )
+  }
+
   const sidebarContent = (
     <div className="flex h-full w-72 max-w-full shrink-0 flex-col bg-[#0A0A0A] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
       {/* Minimal sidebar header */}
@@ -68,7 +298,7 @@ export default function ChatSidebar({
       </div>
 
       {/* New Chat button */}
-      <div className="shrink-0 px-3 pt-1 pb-3">
+      <div className="shrink-0 px-3 pt-1 pb-2.5">
         <button
           type="button"
           onClick={onNewChat}
@@ -77,6 +307,31 @@ export default function ChatSidebar({
           <Plus className="h-4 w-4" />
           <span>New Chat</span>
         </button>
+      </div>
+
+      {/* Full-text Search Bar */}
+      <div className="shrink-0 px-3 pb-2.5">
+        <div className="relative">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-white/40" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search chats…"
+            aria-label="Search conversations and messages"
+            className="h-9 w-full rounded-xl border border-white/[0.12] bg-[#141414] pr-8 pl-8 text-xs text-white placeholder-white/35 outline-none transition focus:border-white/40"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear chat search"
+              className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1 text-white/45 hover:text-white"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* History label */}
@@ -89,9 +344,9 @@ export default function ChatSidebar({
             <Loader2 className="h-3 w-3 animate-spin text-white/70" />
           )}
         </div>
-        {conversations.length > 0 && (
+        {activeChats.length > 0 && (
           <span className="font-mono text-[10px] text-white/35">
-            {conversations.length}
+            {activeChats.length}
           </span>
         )}
       </div>
@@ -101,70 +356,48 @@ export default function ChatSidebar({
         aria-label="Saved conversations"
         className="flex-1 overflow-y-auto px-2.5 pb-4"
       >
-        {conversations.length === 0 ? (
+        {activeChats.length === 0 && archivedChats.length === 0 ? (
           <div className="mx-2 mt-4 text-center">
-            <p className="text-xs text-white/45">No conversations yet</p>
+            <p className="text-xs text-white/45">
+              {lowerQuery ? `No matches for "${searchQuery}"` : 'No conversations yet'}
+            </p>
           </div>
         ) : (
-          <ul className="space-y-0.5">
-            {conversations.map((chat) => {
-              const isActive = chat.id === activeChatId
-              return (
-                <li key={chat.id} className="group relative">
-                  <button
-                    type="button"
-                    onClick={() => onSelectChat(chat.id)}
-                    className={`relative flex w-full items-center gap-2.5 rounded-xl border px-3 py-2.5 pr-9 text-left transition ${
-                      isActive
-                        ? 'border-white/[0.16] bg-[#141414] text-white'
-                        : 'border-transparent bg-transparent text-white/65 hover:bg-white/[0.05] hover:text-white'
-                    }`}
-                  >
-                    {isActive && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute top-2 bottom-2 left-0 w-0.5 rounded-r-full bg-white"
-                      />
+          <>
+            {activeChats.length > 0 && (
+              <ul className="space-y-1">
+                {activeChats.map(renderChatRow)}
+              </ul>
+            )}
+
+            {/* Collapsible Archived section */}
+            {archivedChats.length > 0 && (
+              <div className="mt-4 border-t border-white/[0.08] pt-3">
+                <button
+                  type="button"
+                  onClick={() => setArchivedExpanded((prev) => !prev)}
+                  className="mb-1.5 flex w-full items-center justify-between rounded-lg px-2 py-1 text-[10px] font-semibold tracking-[0.14em] text-white/45 uppercase transition hover:bg-white/[0.04] hover:text-white/75"
+                >
+                  <span className="flex items-center gap-1.5">
+                    {archivedExpanded || lowerQuery ? (
+                      <ChevronDown className="h-3 w-3" />
+                    ) : (
+                      <ChevronRight className="h-3 w-3" />
                     )}
-
-                    <MessageSquare
-                      className={`h-3.5 w-3.5 shrink-0 transition ${
-                        isActive
-                          ? 'text-white'
-                          : 'text-white/35 group-hover:text-white/65'
-                      }`}
-                    />
-
-                    <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
-                      <p className="truncate text-[13px] font-medium leading-snug">
-                        {chat.title || 'New Chat'}
-                      </p>
-                      <span className="shrink-0 text-[10px] text-white/35">
-                        {formatRelativeTime(chat.updatedAt)}
-                      </span>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onDeleteChat(chat.id)
-                    }}
-                    title={`Delete "${chat.title || 'New Chat'}"`}
-                    aria-label={`Delete conversation ${chat.title || 'New Chat'}`}
-                    className={`absolute top-1/2 right-1.5 -translate-y-1/2 rounded-lg p-1.5 text-white/40 transition hover:bg-white/[0.12] hover:text-white focus:opacity-100 ${
-                      isActive
-                        ? 'opacity-75 md:opacity-60 md:group-hover:opacity-100'
-                        : 'opacity-60 md:opacity-0 md:group-hover:opacity-100'
-                    }`}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
+                    <span>Archived</span>
+                  </span>
+                  <span className="font-mono text-[10px] text-white/35">
+                    {archivedChats.length}
+                  </span>
+                </button>
+                {(archivedExpanded || Boolean(lowerQuery)) && (
+                  <ul className="space-y-1">
+                    {archivedChats.map(renderChatRow)}
+                  </ul>
+                )}
+              </div>
+            )}
+          </>
         )}
       </nav>
 

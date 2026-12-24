@@ -3,6 +3,7 @@ import {
   DEFAULT_MODEL_ID,
   DEFAULT_OPENROUTER_MODEL,
   FIRST_TOKEN_TIMEOUT_MS,
+  GROQ_QWEN_MODEL,
   MAX_EXTRACTED_DOC_CHARS,
   MAX_GROQ_DOC_CHARS,
   MAX_HISTORY_MESSAGES,
@@ -11,6 +12,7 @@ import {
   SYSTEM_PROMPT,
   VISION_FIRST_TOKEN_TIMEOUT_MS,
 } from "../config/models.js";
+import { manageConversationContext } from "../services/contextManager.js";
 import {
   mergeConsecutiveSameRoleMessages,
   sanitizeNickname,
@@ -39,6 +41,89 @@ import {
 
 const router = Router();
 
+function buildFallbackTitle(rawPrompt) {
+  const cleaned = String(rawPrompt || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "New Chat";
+  const words = cleaned.split(" ").slice(0, 5).join(" ");
+  return words.length > 44 ? `${words.slice(0, 44).trimEnd()}…` : words;
+}
+
+function sanitizeAiTitle(rawTitle, fallback) {
+  const cleaned = String(rawTitle || "")
+    .replace(/<tool_call\b[^>]*>[\s\S]*?<\/tool_call>/gi, "")
+    .replace(/[*_`#"']/g, "")
+    .replace(/[.!?:;]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned || cleaned.length < 2) return fallback;
+  const words = cleaned.split(" ").slice(0, 5).join(" ");
+  return words.length > 48 ? words.slice(0, 48).trimEnd() : words;
+}
+
+// Fast 3-5 word AI auto-title generator with graceful fallback
+router.post("/chat/title", async (req, res) => {
+  const { prompt, reply } = req.body ?? {};
+  const cleanPrompt = typeof prompt === "string" ? prompt.trim().slice(0, 400) : "";
+  const cleanReply = typeof reply === "string" ? reply.trim().slice(0, 400) : "";
+  const fallbackTitle = buildFallbackTitle(cleanPrompt);
+
+  if (!cleanPrompt) {
+    return res.json({ title: "New Chat", source: "fallback" });
+  }
+
+  const groq = getGroqClient();
+  const openrouter = getClientForProvider("openrouter");
+  const client = groq || openrouter;
+  const modelId = groq ? GROQ_QWEN_MODEL.slice("groq:".length) : DEFAULT_OPENROUTER_MODEL;
+
+  if (!client) {
+    return res.json({ title: fallbackTitle, source: "fallback" });
+  }
+
+  const abortController = new AbortController();
+  const timeoutId = setTimeout(() => abortController.abort(), 4500);
+
+  try {
+    const body = {
+      model: modelId,
+      temperature: 0.3,
+      max_tokens: 24,
+      messages: [
+        {
+          role: "system",
+          content:
+            "Generate a crisp 3 to 5 word title summarizing this chat. Output ONLY the plain title with no quotes, markdown, or trailing punctuation.",
+        },
+        {
+          role: "user",
+          content: cleanReply
+            ? `User: ${cleanPrompt}\nAssistant: ${cleanReply}`
+            : `User: ${cleanPrompt}`,
+        },
+      ],
+    };
+    if (groq) {
+      body.reasoning_effort = "none";
+    }
+
+    const completion = await client.chat.completions.create(body, {
+      signal: abortController.signal,
+    });
+    const generated = completion?.choices?.[0]?.message?.content || "";
+    const title = sanitizeAiTitle(generated, fallbackTitle);
+    return res.json({
+      title,
+      source: title === fallbackTitle ? "fallback" : "ai",
+    });
+  } catch {
+    return res.json({ title: fallbackTitle, source: "fallback" });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+});
+
 router.post("/chat", async (req, res) => {
   const {
     messages,
@@ -48,6 +133,7 @@ router.post("/chat", async (req, res) => {
     nickname,
     attachments,
     documentContext,
+    conversationSummary,
   } = req.body ?? {};
 
   if (!Array.isArray(messages) || messages.length === 0) {
@@ -58,10 +144,14 @@ router.post("/chat", async (req, res) => {
     });
   }
 
-  // Strip poisoned refusals and keep only the latest sliding window of messages
-  const rawRecent = stripRefusalsFromHistory(messages).slice(
-    -MAX_HISTORY_MESSAGES
-  );
+  // Strip poisoned refusals and apply rolling context summarization (>14 messages)
+  const strippedMessages = stripRefusalsFromHistory(messages);
+  const contextResult = await manageConversationContext(strippedMessages, {
+    conversationSummary,
+    maxHistory: MAX_HISTORY_MESSAGES,
+  });
+  const rawRecent = contextResult.recentMessages;
+  const rollingSummary = contextResult.summary;
 
   const lastMessageRaw = rawRecent[rawRecent.length - 1];
   const rawAttachments = Array.isArray(attachments)
@@ -146,7 +236,10 @@ router.post("/chat", async (req, res) => {
     ? `\n\nThe user's nickname is "${cleanNickname}". Address the user naturally using their nickname "${cleanNickname}" in your response (once naturally, without repeating it awkwardly).`
     : "";
   const studyInstruction = hasDocuments ? `\n\n${STUDY_DOC_INSTRUCTION}` : "";
-  const fullSystemPrompt = `Current date and time: ${formatIstDateTime()}\n\n${languageInstruction}\n\n${NO_TOOL_CALL_INSTRUCTION}${nicknameInstruction}${studyInstruction}\n\n${customPrompt}`;
+  const summaryInstruction = rollingSummary
+    ? `\n\nEarlier conversation context (summary):\n${rollingSummary}`
+    : "";
+  const fullSystemPrompt = `Current date and time: ${formatIstDateTime()}\n\n${languageInstruction}\n\n${NO_TOOL_CALL_INSTRUCTION}${nicknameInstruction}${studyInstruction}${summaryInstruction}\n\n${customPrompt}`;
 
   const numericTemperature =
     typeof temperature === "number"
