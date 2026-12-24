@@ -1,0 +1,112 @@
+name: CI & Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - dev
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Test, Lint & Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Backend tests
+        working-directory: backend
+        run: |
+          npm ci
+          npm test
+
+      - name: Frontend lint & production build
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: https://one7-ai-api.onrender.com
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          npm ci
+          npm run lint
+          npm run build
+
+      - name: Verify production API URL in dist/
+        working-directory: frontend
+        run: |
+          if ! grep -rq "https://one7-ai-api.onrender.com" dist/assets/*.js; then
+            echo "ERROR: Production API URL not found in frontend/dist/assets/"
+            exit 1
+          fi
+          if grep -rq "localhost:5000" dist/assets/*.js; then
+            echo "ERROR: Found localhost:5000 in frontend/dist/assets/"
+            exit 1
+          fi
+          echo "Verified dist/ embeds https://one7-ai-api.onrender.com with 0 localhost:5000 references."
+
+  build-android-apk:
+    name: Build Android Debug APK
+    needs: verify
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Build web bundle & sync Capacitor Android
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: https://one7-ai-api.onrender.com
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          npm ci
+          npm run build
+          npx cap sync android
+
+      - name: Build Debug APK with Gradle
+        working-directory: frontend/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload ONE7-AI-debug-apk artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ONE7-AI-debug-apk
+          path: frontend/android/app/build/outputs/apk/debug/app-debug.apk
+          archive: false
+          retention-days: 14

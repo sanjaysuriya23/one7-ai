@@ -1,0 +1,20 @@
+import { Router } from "express";
+import { API_VERSION } from "../config/models.js";
+
+const router = Router();
+
+// Lightweight health check for UptimeRobot & frontend live dot
+router.get("/health", (_req, res) => {
+  const groqConfigured = Boolean(process.env.GROQ_API_KEY?.trim());
+  const openrouterConfigured = Boolean(process.env.OPENROUTER_API_KEY?.trim());
+  res.json({
+    status: "ok",
+    app: "ONE7 AI",
+    apiVersion: API_VERSION,
+    keyConfigured: groqConfigured || openrouterConfigured,
+    groqConfigured,
+    openrouterConfigured,
+  });
+});
+
+export default router;

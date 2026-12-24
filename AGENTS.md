@@ -1,0 +1,36 @@
+# ONE7 AI — Permanent Engineering Guardrails
+
+These rules apply to every change in this repository (`c:\sanjay\one 7.ai`). Preserve all existing working behavior unless explicitly asked to change it.
+
+## 1. Visual Design System
+- **Pure Black & White Theme**: Use `#000000` canvas, `#0A0A0A` / `#141414` elevated surfaces, `#FFFFFF` primary ink/actions, and subtle monochrome hairline borders (`rgba(255,255,255,0.12)`).
+- **Zero Color Gradients**: Keep the UI strictly monochrome — no colorful accents or gradient backgrounds.
+- **Minimal Empty State**: Display only the clean time-based greeting (with optional nickname) and subtle subtitle when a chat has no messages — no center logo, promo cards, or clutter.
+- **Creator Attribution**: Keep the Settings → About ONE7 AI card displaying **SANJAY SURIYA E** (`Creator & Developer`) with `https://github.com/sanjaysuriya23`.
+
+## 2. Modals, Stacking & Mobile Layout
+- **Portals Required**: Every modal, sheet, and picker (`ModelPicker`, `SettingsModal`, `AuthModal`) MUST render through `createPortal(..., document.body)` with `fixed inset-0 z-[9999]` and safe-area padding (`pt-[max(1rem,env(safe-area-inset-top))]` / `pb-[max(1rem,env(safe-area-inset-bottom))]`).
+- **Viewport & Keyboard**: Root shell uses `h-[100dvh]`; `frontend/index.html` keeps `viewport-fit=cover, interactive-widget=resizes-content`; `MainActivity` in `frontend/android/app/src/main/AndroidManifest.xml` keeps `android:windowSoftInputMode="adjustResize"`.
+- **Android Back Button**: Use `@capacitor/app` `backButton` listener with strict dismiss priority: Delete Account confirm → `AuthModal` → `ModelPicker` → Live Voice overlay → `SettingsModal` → mobile sidebar drawer → `exitApp()`. Keep web `popstate` sync active only when `!Capacitor.isNativePlatform()`.
+- **Touch & Streaming**: Keep `touch-action: manipulation` on interactive controls and keep `overflow-x-auto` confined to `.katex-display`, tables, and code blocks.
+
+## 3. State Persistence & Cloud Sync
+- **Fresh Cold Launches**: Always start with `activeChatId = null` (new empty chat) on cold app launch; do not auto-select old conversations when Supabase/localStorage loads. Keep the active chat open on Recent-Apps resume.
+- **IndexedDB Document Store**: Persist extracted PDF/DOCX/code documents in IndexedDB (`one7_ai_docs_db` via `frontend/src/docStore.js`) keyed by `chatId`. Supabase cloud sync and `localStorage` loads must **never** wipe or overwrite in-memory or IndexedDB document context.
+- **Sync Safety**: Pause Supabase conversation overwrites/merges while a turn is actively streaming (`isSendingRef.current === true`). Keep `localStorage` stripped of large `text` and `dataUrl` blobs.
+
+## 4. Backend Reliability & Security
+- **Render Entry Point**: Keep `backend/server.js` as the Express entry point (`node server.js`). Route handlers and domain helpers live under `backend/src/`.
+- **Secrets Isolation**: Never expose `GROQ_API_KEY`, `OPENROUTER_API_KEY`, or `SUPABASE_SERVICE_ROLE_KEY` to `frontend/`. Never commit `.env*` (except `.env.example`), API keys, or `node_modules/`.
+- **Refusal Guard**: Keep cross-family refusal detection (`isRefusalResponse` / `isRefusalPrefix`) active on **all** chats (normal and document chats), normalizing curly apostrophes and stripping poisoned refusals from outbound history. Never bounce a refusal between models in the same family.
+- **Language Mirroring**: Mirror only the **latest** user message's language mode — Tanglish in Latin script only (never Tamil Unicode), English, or Tamil script — alongside live IST (`Asia/Kolkata`) date/time injection.
+- **No Silent Drops**: Never finish an SSE response with `0` content characters and no explicit error event. Fail over across distinct model families on `EMPTY_COMPLETION`, timeouts, `413`, or `429`.
+
+## 5. Verification & Release Workflow
+- **Backend**: `cd backend && npm test` (all `node:test` smoke tests must pass).
+- **Frontend**: `cd frontend && npm run lint` (**0 warnings, 0 errors**) and `npm run build`. Verify `frontend/dist/assets/*.js` embeds `https://one7-ai-api.onrender.com` with **0** `localhost` references.
+- **Fast Mobile Dev on Wi-Fi**: Preview UI edits live on an Android device using:
+  ```bash
+  npx cap run android --url http://<LAN-IP>:5173
+  ```
+- **CI & Cloud APK**: GitHub Actions (`.github/workflows/ci-android.yml`) runs backend tests, frontend lint/build, prod-URL verification, and builds/uploads `ONE7-AI-debug-apk` on pushes to `main`/`dev` or manual dispatch.
