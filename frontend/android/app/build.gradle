@@ -7,6 +7,17 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+def releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.trim()
+def releaseKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")?.trim()
+def releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")?.trim()
+def releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")?.trim()
+def hasReleaseSigning = (
+    releaseKeystorePath &&
+    releaseKeystorePassword &&
+    releaseKeyAlias &&
+    releaseKeyPassword
+)
+
 android {
     namespace = "com.sanjaysuriya.one7ai"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -22,10 +33,23 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(releaseKeystorePath)
+                storePassword releaseKeystorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
     buildTypes {
         release {
-            minifyEnabled true
+            minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }

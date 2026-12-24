@@ -22,6 +22,7 @@ These rules apply to every change in this repository (`c:\sanjay\one 7.ai`). Pre
 ## 4. Backend Reliability & Security
 - **Render Entry Point**: Keep `backend/server.js` as the Express entry point (`node server.js`). Route handlers and domain helpers live under `backend/src/`.
 - **Secrets Isolation**: Never expose `GROQ_API_KEY`, `OPENROUTER_API_KEY`, or `SUPABASE_SERVICE_ROLE_KEY` to `frontend/`. Never commit `.env*` (except `.env.example`), API keys, or `node_modules/`.
+- **Android Keystore Safety**: Never commit `.jks` / `.keystore` files, `keystore.properties`, or signing passwords to git. Release signing uses GitHub Actions Secrets / environment variables only.
 - **Refusal Guard**: Keep cross-family refusal detection (`isRefusalResponse` / `isRefusalPrefix`) active on **all** chats (normal and document chats), normalizing curly apostrophes and stripping poisoned refusals from outbound history. Never bounce a refusal between models in the same family.
 - **Language Mirroring**: Mirror only the **latest** user message's language mode — Tanglish in Latin script only (never Tamil Unicode), English, or Tamil script — alongside live IST (`Asia/Kolkata`) date/time injection.
 - **No Silent Drops**: Never finish an SSE response with `0` content characters and no explicit error event. Fail over across distinct model families on `EMPTY_COMPLETION`, timeouts, `413`, or `429`.
