@@ -152,27 +152,27 @@ function ProjectModalInner({
     >
       <div
         onClick={onClose}
-        className="fixed inset-0 bg-black/85 transition-opacity"
+        className="fixed inset-0 bg-[var(--bg-backdrop)] transition-opacity"
       />
 
       <form
         onSubmit={handleSubmit}
-        className="relative z-10 flex max-h-full w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-white/[0.14] bg-[#0A0A0A] shadow-[0_24px_80px_-16px_rgba(0,0,0,0.9)] animate-fade-up"
+        className="relative z-10 flex max-h-full w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] animate-fade-up"
       >
         {/* Header */}
-        <div className="flex shrink-0 items-center justify-between border-b border-white/[0.1] px-5 py-4">
+        <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-hairline)] px-5 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/[0.08] text-white">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--bg-surface)] text-[var(--text-primary)]">
               <Folder className="h-4 w-4" />
             </div>
             <div>
               <h2
                 id="project-modal-title"
-                className="text-sm font-semibold tracking-wide text-white"
+                className="text-sm font-semibold tracking-wide text-[var(--text-primary)]"
               >
                 {isEditing ? 'Edit Project' : 'New Project'}
               </h2>
-              <p className="text-[11px] text-white/55">
+              <p className="text-[11px] text-[var(--text-muted)]">
                 Custom instructions and pinned reference files
               </p>
             </div>
@@ -182,7 +182,7 @@ function ProjectModalInner({
             type="button"
             onClick={onClose}
             aria-label="Close project modal"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-white/55 transition hover:bg-white/[0.08] hover:text-white"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -191,8 +191,8 @@ function ProjectModalInner({
         {/* Body */}
         <div className="space-y-4 overflow-y-auto p-5">
           {error && (
-            <div className="flex items-start gap-2 rounded-xl border border-white/25 bg-[#141414] px-3 py-2.5 text-xs text-white">
-              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
+            <div className="flex items-start gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2.5 text-xs text-[var(--text-primary)]">
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-primary)]" />
               <span>{error}</span>
             </div>
           )}
@@ -200,7 +200,7 @@ function ProjectModalInner({
           <div>
             <label
               htmlFor="project-name-input"
-              className="mb-1.5 block text-xs font-semibold text-white"
+              className="mb-1.5 block text-xs font-semibold text-[var(--text-primary)]"
             >
               Name
             </label>
@@ -211,16 +211,16 @@ function ProjectModalInner({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g., Discrete Math Exam Prep"
-              className="h-10 w-full rounded-xl border border-white/[0.16] bg-[#141414] px-3.5 text-sm text-white placeholder-white/35 outline-none transition focus:border-white/55"
+              className="h-10 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none transition focus:border-[var(--border-strong)]"
             />
           </div>
 
           <div>
             <label
               htmlFor="project-desc-input"
-              className="mb-1.5 block text-xs font-semibold text-white"
+              className="mb-1.5 block text-xs font-semibold text-[var(--text-primary)]"
             >
-              Description <span className="font-normal text-white/40">(optional)</span>
+              Description <span className="font-normal text-[var(--text-muted)]">(optional)</span>
             </label>
             <input
               id="project-desc-input"
@@ -229,7 +229,7 @@ function ProjectModalInner({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Short summary for your sidebar"
-              className="h-9 w-full rounded-xl border border-white/[0.14] bg-[#141414] px-3.5 text-xs text-white placeholder-white/35 outline-none transition focus:border-white/50"
+              className="h-9 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none transition focus:border-[var(--border-strong)]"
             />
           </div>
 
@@ -237,11 +237,11 @@ function ProjectModalInner({
             <div className="mb-1.5 flex items-center justify-between">
               <label
                 htmlFor="project-instructions-input"
-                className="text-xs font-semibold text-white"
+                className="text-xs font-semibold text-[var(--text-primary)]"
               >
                 Custom Instructions
               </label>
-              <span className="font-mono text-[10px] text-white/40">
+              <span className="font-mono text-[10px] text-[var(--text-muted)]">
                 {instructions.length}/1500
               </span>
             </div>
@@ -252,18 +252,18 @@ function ProjectModalInner({
               value={instructions}
               onChange={(e) => setInstructions(e.target.value)}
               placeholder="Guide how ONE7 AI should respond inside this project (tone, format, syllabus focus, coding style)..."
-              className="w-full resize-y rounded-xl border border-white/[0.14] bg-[#141414] px-3.5 py-2.5 text-xs leading-relaxed text-white placeholder-white/35 outline-none transition focus:border-white/55"
+              className="w-full resize-y rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none transition focus:border-[var(--border-strong)]"
             />
           </div>
 
           {/* Pinned Reference Files */}
-          <div className="border-t border-white/[0.1] pt-4">
+          <div className="border-t border-[var(--border-hairline)] pt-4">
             <div className="mb-2.5 flex items-center justify-between gap-2">
               <div>
-                <p className="text-xs font-semibold text-white">
+                <p className="text-xs font-semibold text-[var(--text-primary)]">
                   Reference Files
                 </p>
-                <p className="text-[11px] text-white/45">
+                <p className="text-[11px] text-[var(--text-muted)]">
                   PDF, DOCX, or code/text files available to every chat in this project
                 </p>
               </div>
@@ -271,7 +271,7 @@ function ProjectModalInner({
                 type="button"
                 disabled={uploading}
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.18] bg-[#141414] px-2.5 text-xs font-medium text-white transition hover:border-white hover:bg-white hover:text-black disabled:opacity-50"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)] disabled:opacity-50"
               >
                 {uploading ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -291,7 +291,7 @@ function ProjectModalInner({
             </div>
 
             {allDisplayFiles.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-white/[0.14] bg-black px-3 py-4 text-center text-[11px] text-white/40">
+              <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-4 text-center text-[11px] text-[var(--text-muted)]">
                 No reference files pinned yet.
               </div>
             ) : (
@@ -299,15 +299,15 @@ function ProjectModalInner({
                 {allDisplayFiles.map((file) => (
                   <li
                     key={file.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.12] bg-[#141414] px-3 py-2"
+                    className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2"
                   >
                     <div className="flex min-w-0 items-center gap-2">
-                      <FileText className="h-3.5 w-3.5 shrink-0 text-white/65" />
+                      <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
                       <div className="min-w-0">
-                        <p className="truncate text-xs font-medium text-white">
+                        <p className="truncate text-xs font-medium text-[var(--text-primary)]">
                           {file.name}
                         </p>
-                        <p className="text-[10px] text-white/45">
+                        <p className="text-[10px] text-[var(--text-muted)]">
                           {formatFileSize(file.size)}
                           {file.isNew ? ' · Ready to save' : ''}
                         </p>
@@ -321,7 +321,7 @@ function ProjectModalInner({
                           : removeExistingFile(file.id)
                       }
                       aria-label={`Remove ${file.name}`}
-                      className="rounded-md p-1.5 text-white/45 transition hover:bg-white/[0.1] hover:text-white"
+                      className="rounded-md p-1.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -332,26 +332,26 @@ function ProjectModalInner({
           </div>
 
           {isEditing && (
-            <div className="border-t border-white/[0.1] pt-4">
+            <div className="border-t border-[var(--border-hairline)] pt-4">
               {!confirmDelete ? (
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(true)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.18] px-3 text-xs font-medium text-white/75 transition hover:border-white hover:bg-white hover:text-black"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border-strong)] px-3 text-xs font-medium text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   <span>Delete Project</span>
                 </button>
               ) : (
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-white/25 bg-black px-3 py-2.5">
-                  <span className="text-xs text-white/80">
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2.5">
+                  <span className="text-xs text-[var(--text-primary)]">
                     Delete project? Chats stay saved.
                   </span>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => setConfirmDelete(false)}
-                      className="rounded-lg border border-white/[0.16] px-2.5 py-1 text-xs text-white/75 hover:bg-white/[0.08]"
+                      className="rounded-full border border-[var(--border-hairline)] px-2.5 py-1 text-xs text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
                     >
                       Cancel
                     </button>
@@ -361,7 +361,7 @@ function ProjectModalInner({
                         onDelete?.(project.id)
                         onClose()
                       }}
-                      className="rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-black hover:bg-white/85"
+                      className="rounded-full bg-[var(--accent-pill-bg)] px-2.5 py-1 text-xs font-semibold text-[var(--accent-pill-fg)] hover:opacity-90"
                     >
                       Delete
                     </button>
@@ -373,18 +373,18 @@ function ProjectModalInner({
         </div>
 
         {/* Footer */}
-        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-white/[0.1] px-5 py-3.5">
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-hairline)] px-5 py-3.5">
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-9 items-center justify-center rounded-xl border border-white/[0.16] px-4 text-xs font-medium text-white/80 transition hover:bg-white/[0.08] hover:text-white"
+            className="inline-flex h-9 items-center justify-center rounded-full border border-[var(--border-hairline)] px-4 text-xs font-medium text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={saving || uploading}
-            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-white px-4 text-xs font-semibold text-black transition hover:bg-white/85 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-[var(--accent-pill-bg)] px-4 text-xs font-semibold text-[var(--accent-pill-fg)] transition hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             <span>{isEditing ? 'Save Changes' : 'Create Project'}</span>

@@ -3,15 +3,19 @@
 These rules apply to every change in this repository (`c:\sanjay\one 7.ai`). Preserve all existing working behavior unless explicitly asked to change it.
 
 ## 1. Visual Design System
-- **Pure Black & White Theme**: Use `#000000` canvas, `#0A0A0A` / `#141414` elevated surfaces, `#FFFFFF` primary ink/actions, and subtle monochrome hairline borders (`rgba(255,255,255,0.12)`).
-- **Zero Color Gradients**: Keep the UI strictly monochrome — no colorful accents or gradient backgrounds.
-- **Minimal Empty State**: Display only the clean time-based greeting (with optional nickname) and subtle subtitle when a chat has no messages — no center logo, promo cards, or clutter.
+- **Neutral Theme System (`data-theme` on `<html>`, persisted in `one7_ai_theme_v1`)**:
+  - **Dark (default)**: `#0D0D0D` canvas, `#171717` sidebar, `#212121` / `#2F2F2F` elevated surfaces & user bubble, `rgba(255,255,255,0.08)` hairline borders, `#ECECEC` primary ink, `#9B9B9B` muted text, `#FFFFFF` primary pill with `#0D0D0D` text.
+  - **Pure Black (AMOLED)**: `#000000` canvas, `#121212` elevated surfaces, `rgba(255,255,255,0.12)` borders, `#FFFFFF` text.
+  - **Light**: `#FFFFFF` canvas, `#F4F4F4` elevated surfaces & user bubble, `rgba(0,0,0,0.08)` borders, `#0D0D0D` primary ink, `#6E6E6E` muted text, `#0D0D0D` primary pill with `#FFFFFF` text.
+- **Zero Gradients & Zero Glows**: Strictly flat neutral surfaces with clean 1.5px–1.75px monochrome stroke icons. (Muted solid category icons are allowed only on the More screen tool grid.)
+- **ChatGPT-Style Reading Experience**: Assistant messages render left-aligned and **bubbleless** (no background/border box). User messages use right-aligned rounded pills (`rounded-[22px]`). Code blocks stay dark rounded containers with language header + Copy button across all themes.
 - **Creator Attribution**: Keep the Settings → About ONE7 AI card displaying **SANJAY SURIYA E** (`Creator & Developer`) with `https://github.com/sanjaysuriya23`.
 
-## 2. Modals, Stacking & Mobile Layout
-- **Portals Required**: Every modal, sheet, and picker (`ModelPicker`, `SettingsModal`, `AuthModal`, `ProjectModal`) MUST render through `createPortal(..., document.body)` with `fixed inset-0 z-[9999]` and safe-area padding (`pt-[max(1rem,env(safe-area-inset-top))]` / `pb-[max(1rem,env(safe-area-inset-bottom))]`).
+## 2. Modals, Navigation & Mobile Layout
+- **Portals Required**: Every modal, sheet, and picker (`ModelPicker`, `SettingsModal`, `AuthModal`, `ProjectModal`, `AttachmentSheet`) MUST render through `createPortal(..., document.body)` with `fixed inset-0 z-[9999]` and safe-area padding (`pt-[max(1rem,env(safe-area-inset-top))]` / `pb-[max(1rem,env(safe-area-inset-bottom))]`).
+- **Redesigned Navigation Shell**: View state supports `home` | `chat` | `more` | `projects` | `search`, with a mobile-first bottom nav (`Home`, `Dot`, up to 2 user-pinned tools, `More`). Auto-hide the bottom nav whenever `activeView === 'chat'` OR the mobile keyboard is open (`visualViewport` shrink).
 - **Viewport & Keyboard**: Root shell uses `h-[100dvh]`; `frontend/index.html` keeps `viewport-fit=cover, interactive-widget=resizes-content`; `MainActivity` in `frontend/android/app/src/main/AndroidManifest.xml` keeps `android:windowSoftInputMode="adjustResize"`.
-- **Android Back Button**: Use `@capacitor/app` `backButton` listener with strict dismiss priority: Delete Account confirm → `AuthModal` → `ModelPicker` → Live Voice overlay → `ProjectModal` → `SettingsModal` → mobile sidebar drawer → `exitApp()`. Keep web `popstate` sync active only when `!Capacitor.isNativePlatform()`.
+- **Android Back Button**: Use `@capacitor/app` `backButton` listener with strict dismiss priority: Delete Account confirm → `AuthModal` → `AttachmentSheet` → `ModelPicker` → Live Voice overlay → `ProjectModal` → `SettingsModal` → mobile sidebar drawer → return to `home` (stopping TTS if playing) → `exitApp()`. Keep web `popstate` sync active only when `!Capacitor.isNativePlatform()`.
 - **Touch & Streaming**: Keep `touch-action: manipulation` on interactive controls and keep `overflow-x-auto` confined to `.katex-display`, tables, and code blocks.
 
 ## 3. State Persistence & Cloud Sync

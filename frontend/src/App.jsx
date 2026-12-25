@@ -3,10 +3,14 @@ import { App as CapacitorApp } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import {
   AlertCircle,
+  Archive,
   ArrowUp,
   AudioLines,
   Bookmark,
+  BookOpen,
   Check,
+  ChevronLeft,
+  Code2,
   Copy,
   Download,
   ExternalLink,
@@ -14,27 +18,35 @@ import {
   Folder,
   Globe,
   Image as ImageIcon,
+  Lightbulb,
   Loader2,
+  Menu,
   Mic,
-  PanelLeft,
-  Paperclip,
+  MoreHorizontal,
   Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
-  Settings,
   Share2,
+  Sparkles,
   Square,
+  SquarePen,
   ThumbsDown,
   ThumbsUp,
+  Trash2,
   Volume2,
   X,
 } from 'lucide-react'
+import AttachmentSheet from './components/AttachmentSheet'
 import AuthModal from './components/AuthModal'
+import BottomNav from './components/BottomNav'
 import ChatSidebar from './components/ChatSidebar'
 import LiveVoiceOverlay from './components/LiveVoiceOverlay'
 import MarkdownMessage from './components/MarkdownMessage'
 import ModelPicker from './components/ModelPicker'
+import MoreView from './components/MoreView'
+import ProjectsView from './components/ProjectsView'
+import SearchView from './components/SearchView'
 import SettingsModal from './components/SettingsModal'
 import ProjectModal from './features/projects/ProjectModal'
 import {
@@ -171,7 +183,39 @@ async function compressImageIfNeeded(file) {
   })
 }
 
-const APP_BUILD = '2026.12.25-r2'
+const APP_BUILD = '2026.12.25-r3'
+const THEME_STORAGE_KEY = 'one7_ai_theme_v1'
+const PINNED_TOOLS_STORAGE_KEY = 'one7_ai_pinned_tools_v1'
+
+const HOME_SUGGESTIONS = [
+  { id: 'explain', icon: Lightbulb, text: 'Explain a complex topic simply' },
+  { id: 'code', icon: Code2, text: 'Debug or write clean code' },
+  { id: 'study', icon: BookOpen, text: 'Turn notes into exam-ready answers' },
+  { id: 'brainstorm', icon: Sparkles, text: 'Brainstorm ideas for a project' },
+]
+
+function loadTheme() {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY)
+    if (saved === 'dark' || saved === 'black' || saved === 'light') return saved
+  } catch {
+    // Ignore storage errors
+  }
+  return 'dark'
+}
+
+function loadPinnedTools() {
+  try {
+    const raw = localStorage.getItem(PINNED_TOOLS_STORAGE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed)
+      ? parsed.filter((id) => typeof id === 'string').slice(0, 2)
+      : []
+  } catch {
+    return []
+  }
+}
 const DEFAULT_API_BASE = import.meta.env.PROD
   ? 'https://one7-ai-api.onrender.com'
   : 'http://localhost:5000'
@@ -231,7 +275,7 @@ const ChatMessageRow = memo(function ChatMessageRow({
         <div className="flex justify-end animate-fade-up">
           <form
             onSubmit={submitEdit}
-            className="w-full max-w-[92%] rounded-2xl border border-white/30 bg-[#141414] p-3 sm:max-w-[78%]"
+            className="w-full max-w-[92%] rounded-[22px] border border-[var(--border-strong)] bg-[var(--bg-bubble)] p-3.5 sm:max-w-[78%]"
           >
             <textarea
               autoFocus
@@ -242,20 +286,20 @@ const ChatMessageRow = memo(function ChatMessageRow({
                 if (e.key === 'Escape') cancelEdit()
               }}
               aria-label="Edit message"
-              className="w-full resize-y bg-transparent text-[15px] leading-relaxed text-white outline-none placeholder-white/40"
+              className="w-full resize-y bg-transparent text-[15px] leading-relaxed text-[var(--text-primary)] outline-none placeholder-[var(--text-muted)]"
             />
             <div className="mt-2.5 flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={cancelEdit}
-                className="inline-flex h-8 items-center rounded-lg border border-white/[0.16] px-3 text-xs font-medium text-white/75 transition hover:bg-white/[0.08] hover:text-white"
+                className="inline-flex h-8 items-center rounded-full border border-[var(--border-strong)] px-3 text-xs font-medium text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={!editDraft.trim() || isStreaming}
-                className="inline-flex h-8 items-center rounded-lg bg-white px-3 text-xs font-semibold text-black transition hover:bg-white/85 disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex h-8 items-center rounded-full bg-[var(--accent-pill-bg)] px-3.5 text-xs font-semibold text-[var(--accent-pill-fg)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 Save &amp; Send
               </button>
@@ -267,13 +311,13 @@ const ChatMessageRow = memo(function ChatMessageRow({
 
     return (
       <div className="group flex flex-col items-end animate-fade-up">
-        <div className="max-w-[85%] rounded-2xl rounded-br-md border border-white/[0.14] bg-[#141414] px-4 py-3 text-[15px] leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-white sm:max-w-[75%]">
+        <div className="max-w-[82%] rounded-[22px] bg-[var(--bg-bubble)] px-4 py-2.5 text-[15px] leading-[1.55] whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-[var(--text-primary)] sm:max-w-[72%]">
           {Array.isArray(msg.attachments) && msg.attachments.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-1.5">
               {msg.attachments.map((att) => (
                 <div
                   key={att.id || att.name}
-                  className="inline-flex max-w-full items-center gap-2 rounded-lg border border-white/[0.16] bg-black px-2 py-1 text-[11px] text-white/85"
+                  className="inline-flex max-w-full items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
                 >
                   {att.type === 'image' && att.dataUrl ? (
                     <img
@@ -282,15 +326,15 @@ const ChatMessageRow = memo(function ChatMessageRow({
                       className="h-5 w-5 shrink-0 rounded object-cover"
                     />
                   ) : att.type === 'image' ? (
-                    <ImageIcon className="h-3.5 w-3.5 shrink-0 text-white/70" />
+                    <ImageIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
                   ) : (
-                    <FileText className="h-3.5 w-3.5 shrink-0 text-white/70" />
+                    <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
                   )}
                   <span className="max-w-[160px] truncate font-medium">
                     {att.name}
                   </span>
                   {att.size ? (
-                    <span className="shrink-0 text-white/45">
+                    <span className="shrink-0 text-[var(--text-muted)]">
                       {formatFileSize(att.size)}
                     </span>
                   ) : null}
@@ -308,7 +352,7 @@ const ChatMessageRow = memo(function ChatMessageRow({
                 onClick={() => onRemember?.(msg.content)}
                 title="Save to memory"
                 aria-label="Remember this message"
-                className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-white/40 transition hover:bg-[#141414] hover:text-white"
+                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               >
                 <Bookmark className="h-3 w-3" />
                 <span>Remember</span>
@@ -319,7 +363,7 @@ const ChatMessageRow = memo(function ChatMessageRow({
               onClick={startEdit}
               title="Edit and resend"
               aria-label="Edit and resend message"
-              className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-white/40 transition hover:bg-[#141414] hover:text-white"
+              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             >
               <Pencil className="h-3 w-3" />
               <span>Edit</span>
@@ -332,20 +376,13 @@ const ChatMessageRow = memo(function ChatMessageRow({
 
   if (msg.isQuotaNotice) {
     return (
-      <div className="flex items-start gap-3 animate-fade-up">
-        <img
-          src="/logo.png"
-          alt="ONE7 AI"
-          className="mt-0.5 h-7 w-7 shrink-0 rounded-lg bg-black object-cover ring-1 ring-white/[0.14]"
-        />
-        <div className="max-w-[88%] rounded-2xl border border-white/[0.2] bg-[#0D0D0D] px-4 py-3.5 text-sm leading-relaxed text-white sm:max-w-[80%]">
-          <p className="whitespace-pre-wrap break-words text-white/90">
-            {msg.content}
-          </p>
+      <div className="flex flex-col items-start animate-fade-up">
+        <div className="max-w-3xl text-[15px] leading-[1.6] text-[var(--text-primary)]">
+          <p className="whitespace-pre-wrap break-words">{msg.content}</p>
           <button
             type="button"
             onClick={onSwitchModel}
-            className="mt-3 inline-flex h-9 items-center justify-center rounded-xl bg-white px-4 text-xs font-semibold text-black transition hover:bg-white/85 active:scale-[0.97]"
+            className="mt-3 inline-flex h-9 items-center justify-center rounded-full bg-[var(--accent-pill-bg)] px-4 text-xs font-semibold text-[var(--accent-pill-fg)] transition hover:opacity-90 active:scale-[0.97]"
           >
             Switch Model
           </button>
@@ -356,18 +393,16 @@ const ChatMessageRow = memo(function ChatMessageRow({
 
   if (msg.isError) {
     return (
-      <div className="flex items-start gap-3 animate-fade-up">
-        <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/[0.1] text-white">
-          <AlertCircle className="h-4 w-4" />
-        </div>
-        <div className="max-w-[88%] rounded-2xl border border-white/[0.2] bg-[#0A0A0A] px-4 py-3 text-sm leading-relaxed text-white sm:max-w-[80%]">
+      <div className="flex items-start gap-2.5 animate-fade-up">
+        <AlertCircle className="mt-1 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+        <div className="max-w-3xl text-[15px] leading-[1.6] text-[var(--text-primary)]">
           <p className="whitespace-pre-wrap break-words">{msg.content}</p>
           {msg.retryText && (
             <button
               type="button"
               disabled={isStreaming}
               onClick={() => onRetry(msg.retryText, msg.id)}
-              className="mt-2.5 inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-white px-3 text-xs font-semibold text-black transition hover:bg-white/85 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
+              className="mt-2.5 inline-flex h-8 items-center justify-center gap-1.5 rounded-full bg-[var(--accent-pill-bg)] px-3.5 text-xs font-semibold text-[var(--accent-pill-fg)] transition hover:opacity-90 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
             >
               <RotateCcw className="h-3 w-3" />
               <span>Retry</span>
@@ -378,22 +413,18 @@ const ChatMessageRow = memo(function ChatMessageRow({
     )
   }
 
+  /* ChatGPT-style bubbleless assistant response reading column */
   return (
-    <div className="group flex items-start gap-3 animate-fade-up">
-      <img
-        src="/logo.png"
-        alt="ONE7 AI"
-        className="mt-1 h-7 w-7 shrink-0 rounded-lg bg-black object-cover ring-1 ring-white/[0.14]"
-      />
-      <div className="min-w-0 max-w-[calc(100%-2.5rem)] flex-1">
+    <div className="group flex w-full flex-col items-start animate-fade-up">
+      <div className="w-full min-w-0 max-w-3xl">
         {msg.searchingWeb && (
-          <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-white/[0.14] bg-[#0A0A0A] px-3 py-1 text-[11px] font-medium text-white/75 animate-pulse">
-            <Globe className="h-3 w-3 shrink-0 text-white/80" />
+          <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1 text-[11px] font-medium text-[var(--text-muted)] animate-pulse">
+            <Globe className="h-3 w-3 shrink-0" />
             <span>Searching the web…</span>
           </div>
         )}
 
-        <div className="block w-full max-w-full overflow-hidden py-0.5">
+        <div className="block w-full max-w-full overflow-hidden">
           <MarkdownMessage
             content={msg.content}
             streaming={Boolean(msg.streaming)}
@@ -401,36 +432,31 @@ const ChatMessageRow = memo(function ChatMessageRow({
         </div>
 
         {Array.isArray(msg.sources) && msg.sources.length > 0 && (
-          <div className="mt-2.5 flex w-full max-w-full gap-2 overflow-x-auto pb-1">
+          <div className="mt-3 flex w-full max-w-full gap-2 overflow-x-auto pb-1">
             {msg.sources.map((src, idx) => (
               <a
                 key={src.url || idx}
                 href={src.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="group/src flex min-w-[168px] max-w-[220px] shrink-0 flex-col justify-between rounded-xl border border-white/[0.12] bg-[#0A0A0A] px-3 py-2 text-left transition hover:border-white/40 hover:bg-[#141414]"
+                className="group/src flex shrink-0 items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-left transition hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex h-4 min-w-[18px] items-center justify-center rounded bg-white px-1 font-mono text-[10px] font-bold text-black">
-                    {src.id ?? idx + 1}
-                  </span>
-                  <span className="truncate text-[10px] text-white/45">
-                    {src.domain || 'source'}
-                  </span>
-                  <ExternalLink className="h-2.5 w-2.5 shrink-0 text-white/35 transition group-hover/src:text-white/80" />
-                </div>
-                <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug font-medium text-white/85">
-                  {src.title || src.domain || src.url}
-                </p>
+                <span className="inline-flex h-4 min-w-[18px] items-center justify-center rounded-full bg-[var(--accent-pill-bg)] px-1 font-mono text-[10px] font-bold text-[var(--accent-pill-fg)]">
+                  {src.id ?? idx + 1}
+                </span>
+                <span className="max-w-[140px] truncate text-[11px] font-medium text-[var(--text-primary)]">
+                  {src.domain || src.title || 'source'}
+                </span>
+                <ExternalLink className="h-2.5 w-2.5 shrink-0 text-[var(--text-muted)]" />
               </a>
             ))}
           </div>
         )}
 
         {msg.error && (
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.2] bg-[#0A0A0A] px-3 py-2 text-xs text-white/90">
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs text-[var(--text-primary)]">
             <span className="flex min-w-0 items-start gap-2">
-              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
               <span className="whitespace-pre-wrap break-words">
                 {msg.error}
               </span>
@@ -440,7 +466,7 @@ const ChatMessageRow = memo(function ChatMessageRow({
                 type="button"
                 disabled={isStreaming}
                 onClick={() => onRetry(msg.retryText, msg.id)}
-                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg bg-white px-2.5 text-[11px] font-semibold text-black transition hover:bg-white/85 active:scale-[0.97] disabled:opacity-40"
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-[var(--accent-pill-bg)] px-3 text-[11px] font-semibold text-[var(--accent-pill-fg)] transition hover:opacity-90 disabled:opacity-40"
               >
                 <RotateCcw className="h-3 w-3" />
                 <span>Retry</span>
@@ -450,20 +476,21 @@ const ChatMessageRow = memo(function ChatMessageRow({
         )}
 
         {!msg.streaming && msg.content && (
-          <div className="mt-1.5 flex flex-wrap items-center gap-1 opacity-80 transition-opacity md:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100">
+          <div className="mt-2 flex flex-wrap items-center gap-0.5 text-[var(--text-muted)]">
             <button
               type="button"
               onClick={() => onCopy(msg.id, msg.content)}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-white/45 transition hover:bg-[#141414] hover:text-white"
+              aria-label="Copy response"
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             >
               {isCopied ? (
                 <>
-                  <Check className="h-3 w-3" />
+                  <Check className="h-3.5 w-3.5" />
                   <span>Copied</span>
                 </>
               ) : (
                 <>
-                  <Copy className="h-3 w-3" />
+                  <Copy className="h-3.5 w-3.5" />
                   <span>Copy</span>
                 </>
               )}
@@ -474,8 +501,8 @@ const ChatMessageRow = memo(function ChatMessageRow({
                 type="button"
                 onClick={() => onSpeak(msg.id, msg.content)}
                 aria-label={isSpeaking ? 'Stop reading aloud' : 'Read message aloud'}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition hover:bg-[#141414] hover:text-white ${
-                  isSpeaking ? 'text-white' : 'text-white/45'
+                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] ${
+                  isSpeaking ? 'text-[var(--text-primary)]' : ''
                 }`}
               >
                 {isSpeaking ? (
@@ -563,15 +590,6 @@ function loadNickname() {
   } catch {
     return ''
   }
-}
-
-function getTimeGreeting(nickname = '', date = new Date()) {
-  const clean = sanitizeNickname(nickname)
-  const hour = date.getHours()
-  if (hour >= 5 && hour < 12) return clean ? `Good morning, ${clean}` : 'Good morning'
-  if (hour >= 12 && hour < 17) return clean ? `Good afternoon, ${clean}` : 'Good afternoon'
-  if (hour >= 17 && hour < 21) return clean ? `Good evening, ${clean}` : 'Good evening'
-  return clean ? `What's on your mind, ${clean}?` : "What's on your mind?"
 }
 
 function createId() {
@@ -696,6 +714,15 @@ export default function App() {
     }))
   })
   const [activeChatId, setActiveChatId] = useState(null)
+  const [activeView, setActiveView] = useState('home') // 'home' | 'chat' | 'more' | 'projects' | 'search'
+  const [theme, setTheme] = useState(() => loadTheme())
+  const [pinnedTools, setPinnedTools] = useState(() => loadPinnedTools())
+  const [isKeyboardOpen, setIsKeyboardOpen] = useState(false)
+  const [attachmentSheetOpen, setAttachmentSheetOpen] = useState(false)
+  const [chatMenuOpen, setChatMenuOpen] = useState(false)
+  const [renamingActiveChat, setRenamingActiveChat] = useState(false)
+  const [activeRenameDraft, setActiveRenameDraft] = useState('')
+  const [settingsFocusSection, setSettingsFocusSection] = useState(null)
   const [projects, setProjects] = useState(() => loadProjectsLocal())
   const [activeProjectId, setActiveProjectId] = useState(null)
   const [projectModalOpen, setProjectModalOpen] = useState(false)
@@ -748,6 +775,8 @@ export default function App() {
   const chatDocsRef = useRef(new Map())
   const textareaRef = useRef(null)
   const fileInputRef = useRef(null)
+  const photoInputRef = useRef(null)
+  const cameraInputRef = useRef(null)
   const messagesEndRef = useRef(null)
   const scrollContainerRef = useRef(null)
   const shouldAutoScrollRef = useRef(true)
@@ -768,11 +797,14 @@ export default function App() {
   const overlayStateRef = useRef({
     deleteConfirmOpen: false,
     authModalOpen: false,
+    attachmentSheetOpen: false,
     modelPickerOpen: false,
     liveVoiceOpen: false,
     projectModalOpen: false,
     settingsOpen: false,
     mobileSidebarOpen: false,
+    chatMenuOpen: false,
+    activeView: 'home',
   })
   const historyMarkerActiveRef = useRef(false)
   const suppressNextPopRef = useRef(false)
@@ -1262,25 +1294,31 @@ export default function App() {
     setLiveVoiceError('')
   }, [stopAudioRecording])
 
-  // Keep latest overlay flags in a ref so native Back button / popstate never read stale state
+  // Keep latest overlay flags & active view in a ref so native Back button never reads stale state
   useEffect(() => {
     overlayStateRef.current = {
       deleteConfirmOpen,
       authModalOpen,
+      attachmentSheetOpen,
       modelPickerOpen,
       liveVoiceOpen,
       projectModalOpen,
       settingsOpen,
       mobileSidebarOpen,
+      chatMenuOpen,
+      activeView,
     }
   }, [
     deleteConfirmOpen,
     authModalOpen,
+    attachmentSheetOpen,
     modelPickerOpen,
     liveVoiceOpen,
     projectModalOpen,
     settingsOpen,
     mobileSidebarOpen,
+    chatMenuOpen,
+    activeView,
   ])
 
   const dismissTopOverlay = useCallback(() => {
@@ -1291,6 +1329,14 @@ export default function App() {
     }
     if (state.authModalOpen) {
       setAuthModalOpen(false)
+      return true
+    }
+    if (state.attachmentSheetOpen) {
+      setAttachmentSheetOpen(false)
+      return true
+    }
+    if (state.chatMenuOpen) {
+      setChatMenuOpen(false)
       return true
     }
     if (state.modelPickerOpen) {
@@ -1308,11 +1354,18 @@ export default function App() {
     }
     if (state.settingsOpen) {
       setDeleteConfirmOpen(false)
+      setSettingsFocusSection(null)
       setSettingsOpen(false)
       return true
     }
     if (state.mobileSidebarOpen) {
       setMobileSidebarOpen(false)
+      return true
+    }
+    if (state.activeView !== 'home') {
+      void stopSpeaking()
+      setSpeakingMessageId(null)
+      setActiveView('home')
       return true
     }
     return false
@@ -1338,6 +1391,8 @@ export default function App() {
   const hasAnyOverlayOpen =
     deleteConfirmOpen ||
     authModalOpen ||
+    attachmentSheetOpen ||
+    chatMenuOpen ||
     modelPickerOpen ||
     liveVoiceOpen ||
     projectModalOpen ||
@@ -1623,6 +1678,48 @@ export default function App() {
     saveMemoryEnabledLocal(memoryEnabled)
   }, [memoryEnabled])
 
+  // Apply neutral theme token & meta theme-color on <html>
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    document.documentElement.setAttribute('data-theme', theme)
+    const meta = document.querySelector('meta[name="theme-color"]')
+    if (meta) {
+      meta.setAttribute(
+        'content',
+        theme === 'light' ? '#FFFFFF' : theme === 'black' ? '#000000' : '#0D0D0D',
+      )
+    }
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme)
+    } catch {
+      // Ignore storage errors
+    }
+  }, [theme])
+
+  // Persist user-pinned bottom-bar tools (max 2)
+  useEffect(() => {
+    try {
+      localStorage.setItem(PINNED_TOOLS_STORAGE_KEY, JSON.stringify(pinnedTools.slice(0, 2)))
+    } catch {
+      // Ignore storage errors
+    }
+  }, [pinnedTools])
+
+  // Detect mobile keyboard open via visualViewport shrink so BottomNav auto-hides cleanly
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.visualViewport) return
+    const vv = window.visualViewport
+    let baselineHeight = window.innerHeight
+    const handleViewport = () => {
+      if (window.innerHeight > baselineHeight) {
+        baselineHeight = window.innerHeight
+      }
+      setIsKeyboardOpen(vv.height < baselineHeight - 130)
+    }
+    vv.addEventListener('resize', handleViewport)
+    return () => vv.removeEventListener('resize', handleViewport)
+  }, [])
+
   // Auto-dismiss memory saved notice after 2.6s
   useEffect(() => {
     if (!memoryNotice) return
@@ -1803,6 +1900,8 @@ export default function App() {
     abortControllerRef.current = null
     setIsStreaming(false)
     setActiveChatId(null)
+    setActiveView('home')
+    setChatMenuOpen(false)
     setInput('')
     setMobileSidebarOpen(false)
     shouldAutoScrollRef.current = true
@@ -1812,6 +1911,7 @@ export default function App() {
   const handleSelectChat = useCallback(
     (chatId) => {
       if (chatId === activeChatId) {
+        setActiveView('chat')
         setMobileSidebarOpen(false)
         return
       }
@@ -1819,6 +1919,8 @@ export default function App() {
       abortControllerRef.current = null
       setIsStreaming(false)
       setActiveChatId(chatId)
+      setActiveView('chat')
+      setChatMenuOpen(false)
       const target = conversations.find((c) => c.id === chatId)
       if (target?.model) {
         setModel(target.model)
@@ -1827,6 +1929,55 @@ export default function App() {
       shouldAutoScrollRef.current = true
     },
     [activeChatId, conversations],
+  )
+
+  const handleTogglePinTool = useCallback((toolId) => {
+    setPinnedTools((prev) => {
+      if (prev.includes(toolId)) return prev.filter((id) => id !== toolId)
+      if (prev.length >= 2) return prev
+      return [...prev, toolId]
+    })
+  }, [])
+
+  const handleOpenTool = useCallback(
+    (toolId) => {
+      switch (toolId) {
+        case 'projects':
+          setActiveView('projects')
+          break
+        case 'memory':
+          setSettingsFocusSection('memory')
+          setSettingsOpen(true)
+          break
+        case 'web':
+          setActiveChatId(null)
+          setWebSearchEnabled(true)
+          setActiveView('home')
+          setTimeout(() => textareaRef.current?.focus(), 60)
+          break
+        case 'voice':
+          handleOpenLiveVoice()
+          break
+        case 'documents':
+          setActiveChatId(null)
+          setActiveView('home')
+          setTimeout(() => fileInputRef.current?.click(), 80)
+          break
+        case 'models':
+          setModelPickerOpen(true)
+          break
+        case 'search':
+          setActiveView('search')
+          break
+        case 'settings':
+          setSettingsFocusSection(null)
+          setSettingsOpen(true)
+          break
+        default:
+          break
+      }
+    },
+    [handleOpenLiveVoice],
   )
 
   const handleSignOut = useCallback(async () => {
@@ -1880,6 +2031,7 @@ export default function App() {
     setIsStreaming(false)
     setActiveProjectId(projId)
     setActiveChatId(null)
+    setActiveView('home')
     setInput('')
     setMobileSidebarOpen(false)
     shouldAutoScrollRef.current = true
@@ -2409,6 +2561,7 @@ export default function App() {
 
       shouldAutoScrollRef.current = true
       setActiveChatId(targetChatId)
+      setActiveView('chat')
       setConversations((prev) => {
         if (existingChat) {
           return sortConversations(
@@ -3097,12 +3250,305 @@ export default function App() {
     (input.trim().length > 0 || attachments.length > 0) &&
     !isStreaming &&
     !uploadingFileName
-  const greeting = getTimeGreeting(nickname)
-  const showNightPromptOnly = greeting.startsWith("What's on your mind")
+  const cleanNickname = sanitizeNickname(nickname)
+  const homeGreeting = cleanNickname
+    ? `What can I help with, ${cleanNickname}?`
+    : 'What can I help with?'
+  const showBottomNav = activeView !== 'chat' && !isKeyboardOpen
+  const isChatOrHome = activeView === 'home' || activeView === 'chat'
+  const activeModelMeta = getModelMeta(model)
+
+  const sharedComposer = (
+    <form
+      onSubmit={handleSubmit}
+      className={`mx-auto w-full max-w-3xl px-3.5 sm:px-6 ${
+        showBottomNav ? 'pt-1.5 pb-2.5' : 'pt-2 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:pb-5'
+      }`}
+    >
+      {/* Separate hidden inputs for Files, Photos, and Camera */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        onChange={handleFileSelected}
+        accept=".pdf,.docx,.txt,.md,.csv,.json,.xml,.html,.css,.js,.jsx,.ts,.tsx,.py,.java,.c,.cpp,.sql,.log,image/*"
+        className="hidden"
+      />
+      <input
+        ref={photoInputRef}
+        type="file"
+        onChange={handleFileSelected}
+        accept="image/*"
+        className="hidden"
+      />
+      <input
+        ref={cameraInputRef}
+        type="file"
+        onChange={handleFileSelected}
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+      />
+
+      {/* Memory saved confirmation notice */}
+      {memoryNotice && (
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs text-[var(--text-primary)] animate-fade-up">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <Bookmark className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{memoryNotice}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setMemoryNotice('')}
+            aria-label="Dismiss memory notice"
+            className="shrink-0 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Voice recording / transcribing / error indicator */}
+      {(isDictating || isTranscribing || voiceError) && (
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs text-[var(--text-primary)]">
+          {voiceError ? (
+            <span className="flex items-center gap-1.5">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              <span>{voiceError}</span>
+            </span>
+          ) : isTranscribing ? (
+            <span className="flex min-w-0 items-center gap-2 text-[var(--text-muted)]">
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+              <span className="truncate">Transcribing with Whisper…</span>
+            </span>
+          ) : (
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--text-primary)] animate-pulse" />
+              <span className="truncate">Recording… Tap mic to stop</span>
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Active chat persisted document context indicator */}
+      {activeView === 'chat' &&
+        activeChatDocs.length > 0 &&
+        attachments.length === 0 &&
+        !uploadingFileName && (
+          <div className="mb-2 flex flex-wrap items-center gap-1.5">
+            {activeChatDocs.map((doc) => (
+              <span
+                key={doc.id || doc.name}
+                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] text-[var(--text-muted)]"
+              >
+                <FileText className="h-3 w-3 shrink-0" />
+                <span className="max-w-[200px] truncate">{doc.name}</span>
+                <span className="shrink-0 opacity-60">active</span>
+              </span>
+            ))}
+          </div>
+        )}
+
+      {/* Attachment upload preview chips & status */}
+      {(uploadingFileName || uploadError || attachments.length > 0) && (
+        <div className="mb-2 space-y-1.5">
+          {uploadError && (
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs text-[var(--text-primary)]">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{uploadError}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setUploadError('')}
+                aria-label="Dismiss upload error"
+                className="shrink-0 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            {attachments.map((att) => (
+              <div
+                key={att.id}
+                className="inline-flex max-w-full items-center gap-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-1.5 pl-2 pr-1.5 text-xs text-[var(--text-primary)]"
+              >
+                {att.type === 'image' && att.dataUrl ? (
+                  <img
+                    src={att.dataUrl}
+                    alt={att.name}
+                    className="h-8 w-8 shrink-0 rounded-xl object-cover"
+                  />
+                ) : (
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-elevated)] text-[var(--text-primary)]">
+                    <FileText className="h-4 w-4" />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <p className="max-w-[160px] truncate text-xs font-medium sm:max-w-[220px]">
+                    {att.name}
+                  </p>
+                  <p className="text-[10px] text-[var(--text-muted)]">
+                    {formatFileSize(att.size)}
+                    {att.truncated ? ' · truncated' : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveAttachment(att.id)}
+                  aria-label={`Remove ${att.name}`}
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+
+            {uploadingFileName && (
+              <div className="inline-flex max-w-full items-center gap-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-muted)]">
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                <span className="max-w-[180px] truncate">
+                  Reading {uploadingFileName}…
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Floating rounded pill Message Composer */}
+      <div className="relative flex flex-col rounded-[26px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1.5 transition focus-within:border-[var(--border-strong)]">
+        {webSearchEnabled && (
+          <div className="mb-1 flex items-center px-1.5 pt-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                hapticLight()
+                setWebSearchEnabled(false)
+              }}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-pill-bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent-pill-fg)] transition hover:opacity-90"
+            >
+              <Globe className="h-3 w-3" />
+              <span>Web</span>
+              <X className="h-3 w-3 opacity-75" />
+            </button>
+          </div>
+        )}
+
+        <div className="flex items-end gap-1.5">
+          {/* Left circular + button opening Attachment Bottom Sheet */}
+          <button
+            type="button"
+            onClick={() => {
+              hapticLight()
+              setUploadError('')
+              setAttachmentSheetOpen(true)
+            }}
+            disabled={isStreaming || Boolean(uploadingFileName)}
+            title="Add attachment or toggle web search"
+            aria-label="Open attachment options"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--bg-elevated)] text-[var(--text-primary)] transition hover:opacity-85 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {uploadingFileName ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Plus className="h-[19px] w-[19px]" strokeWidth={2} />
+            )}
+          </button>
+
+          {/* Auto-expanding multiline textarea (1-6 lines) */}
+          <textarea
+            ref={textareaRef}
+            rows={1}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="Ask anything"
+            className="max-h-[156px] min-h-[36px] min-w-0 flex-1 resize-none bg-transparent px-1.5 py-1.5 text-base leading-[1.45] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none sm:text-[15px]"
+          />
+
+          {/* Mic dictation button */}
+          <button
+            type="button"
+            onClick={handleToggleDictation}
+            disabled={isStreaming || isTranscribing}
+            title={
+              isTranscribing
+                ? 'Transcribing audio'
+                : isDictating
+                  ? 'Stop recording'
+                  : 'Voice input'
+            }
+            aria-label={
+              isTranscribing
+                ? 'Transcribing audio'
+                : isDictating
+                  ? 'Stop voice recording'
+                  : 'Start voice recording'
+            }
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 ${
+              isDictating
+                ? 'bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)] animate-pulse'
+                : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            {isTranscribing ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Mic className="h-[18px] w-[18px]" strokeWidth={1.75} />
+            )}
+          </button>
+
+          {/* Right primary circular action: Stop / Send / Voice Mode */}
+          {isStreaming ? (
+            <button
+              type="button"
+              onClick={handleStop}
+              title="Stop generating"
+              aria-label="Stop generating"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)] transition hover:opacity-90 active:scale-95"
+            >
+              <Square className="h-3.5 w-3.5 fill-current" />
+            </button>
+          ) : uploadingFileName ? (
+            <button
+              type="button"
+              disabled
+              title="Reading file…"
+              aria-label="Reading file, send disabled"
+              className="flex h-9 w-9 shrink-0 cursor-not-allowed items-center justify-center rounded-full bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)] opacity-40"
+            >
+              <ArrowUp className="h-4 w-4 stroke-[2.25]" />
+            </button>
+          ) : canSend ? (
+            <button
+              type="submit"
+              title="Send message"
+              aria-label="Send message"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)] transition hover:opacity-90 active:scale-95"
+            >
+              <ArrowUp className="h-[18px] w-[18px] stroke-[2.25]" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleOpenLiveVoice}
+              title="Live Voice mode"
+              aria-label="Open Live Voice mode"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)] transition hover:opacity-90 active:scale-95"
+            >
+              <AudioLines className="h-[18px] w-[18px]" strokeWidth={1.9} />
+            </button>
+          )}
+        </div>
+      </div>
+    </form>
+  )
 
   return (
-    <div className="relative flex h-[100dvh] w-full max-w-full overflow-hidden bg-[#000000] text-white">
-      {/* Collapsible left sidebar (desktop) / slide-over drawer (mobile) */}
+    <div className="relative flex h-[100dvh] w-full max-w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {/* Collapsible ChatGPT-style Sidebar */}
       <ChatSidebar
         conversations={conversations}
         activeChatId={activeChatId}
@@ -3111,149 +3557,348 @@ export default function App() {
         desktopOpen={desktopSidebarOpen}
         mobileOpen={mobileSidebarOpen}
         user={user}
+        nickname={nickname}
         isSupabaseConfigured={isSupabaseConfigured}
         isSyncingCloud={isSyncingCloud}
         onCloseMobile={() => setMobileSidebarOpen(false)}
         onSelectChat={handleSelectChat}
         onNewChat={handleNewChat}
-        onNewChatInProject={handleNewChatInProject}
-        onSelectProject={setActiveProjectId}
+        onOpenProjectsView={() => {
+          setMobileSidebarOpen(false)
+          setActiveView('projects')
+        }}
+        onSelectProject={(projId) => {
+          setActiveProjectId(projId)
+        }}
         onOpenNewProject={handleOpenNewProject}
         onEditProject={handleEditProject}
         onRenameChat={handleRenameChat}
         onToggleArchiveChat={handleToggleArchiveChat}
         onExportChat={handleExportChat}
         onDeleteChat={handleDeleteChat}
+        onOpenSettings={() => {
+          setSettingsFocusSection(null)
+          setSettingsOpen(true)
+        }}
         onOpenAuth={() => openAuthModal('signin')}
-        onSignOut={handleSignOut}
       />
 
-      {/* Main chat shell */}
-      <div className="relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden bg-[#000000]">
-        {/* Spacious mobile-friendly top header (min 64px, 44x44 tap targets) */}
-        <header className="relative z-20 shrink-0 border-b border-white/[0.1] bg-[#000000]/90 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
-          <div className="flex min-h-[64px] items-center justify-between gap-2 px-3 sm:px-5">
-            <div className="flex min-w-0 shrink-0 items-center gap-2 sm:gap-2.5">
-              {/* Sidebar toggle (44x44 tap target) */}
-              <button
-                type="button"
-                onClick={handleToggleSidebar}
-                title="Toggle chat history"
-                aria-label="Toggle chat history sidebar"
-                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white/80 transition hover:bg-[#141414] hover:text-white active:scale-[0.95]"
-              >
-                <PanelLeft className="h-[22px] w-[22px]" />
-              </button>
+      {/* Main Content Shell */}
+      <div className="relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-canvas)]">
+        {/* Hidden ModelPicker triggered programmatically from More screen or custom pills */}
+        <ModelPicker
+          models={catalogModels}
+          value={model}
+          disabled={isStreaming}
+          quotaMap={quotaMap}
+          isOpen={modelPickerOpen}
+          hideTrigger={true}
+          onOpenChange={setModelPickerOpen}
+          onChange={handleModelChange}
+        />
 
-              <div
-                className={`flex items-center gap-2 ${
-                  desktopSidebarOpen ? 'md:hidden' : 'md:flex'
-                }`}
-              >
-                <img
-                  src="/logo.png"
-                  alt="ONE7 AI"
-                  className="hidden h-7 w-7 shrink-0 rounded-lg bg-black object-cover ring-1 ring-white/[0.14] sm:block"
-                />
-                <span className="hidden text-sm font-semibold tracking-[0.12em] text-white sm:inline">
-                  ONE7 <span className="text-white/55">AI</span>
-                </span>
+        {activeView === 'more' ? (
+          <MoreView
+            pinnedTools={pinnedTools}
+            onTogglePin={handleTogglePinTool}
+            onOpenTool={handleOpenTool}
+            onOpenSearch={() => setActiveView('search')}
+          />
+        ) : activeView === 'projects' ? (
+          <ProjectsView
+            projects={projects}
+            conversations={conversations}
+            onBack={() => setActiveView('home')}
+            onNewProject={handleOpenNewProject}
+            onEditProject={handleEditProject}
+            onNewChatInProject={handleNewChatInProject}
+            onSelectChat={handleSelectChat}
+          />
+        ) : activeView === 'search' ? (
+          <SearchView
+            conversations={conversations}
+            onBack={() => setActiveView('home')}
+            onSelectChat={handleSelectChat}
+          />
+        ) : activeView === 'home' ? (
+          /* ===== HOME SCREEN (Redesigned ChatGPT Mobile Landing) ===== */
+          <>
+            <header className="relative z-20 shrink-0 pt-[env(safe-area-inset-top)]">
+              <div className="flex h-16 items-center justify-between px-4">
+                <button
+                  type="button"
+                  onClick={handleToggleSidebar}
+                  title="Open menu"
+                  aria-label="Open navigation sidebar"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)] active:scale-95"
+                >
+                  <Menu className="h-5 w-5" strokeWidth={1.7} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticLight()
+                    setModelPickerOpen(true)
+                  }}
+                  aria-label="Select model"
+                  className="inline-flex h-9 max-w-[200px] items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-sm font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
+                >
+                  <span
+                    title={statusMeta.title}
+                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                      health.status === 'offline'
+                        ? 'bg-[var(--text-subtle)]'
+                        : 'bg-[var(--text-primary)]'
+                    }`}
+                  />
+                  <span className="truncate">
+                    {activeModelMeta?.shortLabel || 'ONE7 AI'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleOpenLiveVoice}
+                  title="Live Voice"
+                  aria-label="Open Live Voice mode"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)] active:scale-95"
+                >
+                  <AudioLines className="h-[19px] w-[19px]" strokeWidth={1.75} />
+                </button>
               </div>
+            </header>
 
-              {/* Minimal live connection dot */}
-              <span
-                title={statusMeta.title}
-                aria-label={statusMeta.title}
-                className={`inline-block h-2 w-2 shrink-0 rounded-full ${statusMeta.dotClass}`}
-              />
-
-              {/* Subtle active project badge */}
-              {activeProjectForHeader && (
-                <button
-                  type="button"
-                  onClick={() => handleEditProject(activeProjectForHeader)}
-                  title={`Project: ${activeProjectForHeader.name}`}
-                  className="hidden max-w-[140px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#0A0A0A] px-2.5 py-1 text-[11px] font-medium text-white/80 transition hover:border-white/35 hover:text-white sm:inline-flex"
-                >
-                  <Folder className="h-3 w-3 shrink-0 text-white/70" />
-                  <span className="truncate">{activeProjectForHeader.name}</span>
-                </button>
-              )}
-            </div>
-
-            <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 sm:gap-2">
-              {/* Custom B&W Model Selector (Bottom sheet on mobile, popover on desktop) */}
-              <ModelPicker
-                models={catalogModels}
-                value={model}
-                disabled={isStreaming}
-                quotaMap={quotaMap}
-                isOpen={modelPickerOpen}
-                onOpenChange={setModelPickerOpen}
-                onChange={handleModelChange}
-              />
-
-              {/* Subtle Export button when active chat has messages */}
-              {activeChatId && messages.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => handleExportChat(activeChatId, 'md')}
-                  title="Export chat as Markdown"
-                  aria-label="Export chat as Markdown"
-                  className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white/75 transition hover:bg-[#141414] hover:text-white active:scale-[0.95] sm:inline-flex"
-                >
-                  <Download className="h-[19px] w-[19px]" />
-                </button>
-              )}
-
-              {/* Settings button (44x44 tap target) */}
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(true)}
-                title="Settings"
-                aria-label="Open settings"
-                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white/80 transition hover:bg-[#141414] hover:text-white active:scale-[0.95]"
-              >
-                <Settings className="h-[21px] w-[21px]" />
-              </button>
-
-              {/* New Chat button (44x44 tap target on mobile) */}
-              <button
-                type="button"
-                onClick={handleNewChat}
-                title="New Chat"
-                aria-label="Start new chat"
-                className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-white text-black transition hover:bg-white/85 active:scale-[0.95] sm:h-10 sm:w-auto sm:px-3.5"
-              >
-                <Plus className="h-[21px] w-[21px] stroke-[2.25] sm:h-4 sm:w-4" />
-                <span className="hidden text-xs font-semibold sm:inline">New</span>
-              </button>
-            </div>
-          </div>
-        </header>
-
-        {/* Scrollable chat area */}
-        <main
-          ref={scrollContainerRef}
-          onScroll={handleScroll}
-          className="relative z-10 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 sm:px-6"
-        >
-          <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col py-6 sm:py-10">
-            {messages.length === 0 ? (
-              /* Ultra-minimal dynamic time greeting empty state */
-              <div className="my-auto flex flex-col items-center text-center animate-fade-up">
-                <h1 className="text-3xl font-medium tracking-tight text-white sm:text-4xl">
-                  {greeting}
+            <main className="flex min-h-0 flex-1 flex-col justify-center overflow-y-auto px-5 pb-4">
+              <div className="mx-auto w-full max-w-md text-center animate-fade-up">
+                <h1 className="text-[26px] font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
+                  {homeGreeting}
                 </h1>
-                {!showNightPromptOnly && (
-                  <p className="mt-2.5 text-sm text-white/50">
-                    What&apos;s on your mind?
-                  </p>
-                )}
+
+                {/* Minimal hairline-separated text-row prompt suggestions (no boxed cards) */}
+                <div className="mt-8 divide-y divide-[var(--border-hairline)] border-y border-[var(--border-hairline)] text-left">
+                  {HOME_SUGGESTIONS.map((item) => {
+                    const Icon = item.icon
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          hapticLight()
+                          sendMessage(item.text)
+                        }}
+                        className="flex w-full items-center gap-3 px-1 py-3.5 text-sm text-[var(--text-muted)] transition hover:text-[var(--text-primary)]"
+                      >
+                        <Icon className="h-4 w-4 shrink-0 opacity-70" strokeWidth={1.6} />
+                        <span className="truncate">{item.text}</span>
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
-            ) : (
-              /* Message list */
-              <div className="flex flex-col gap-6 pb-4">
+            </main>
+          </>
+        ) : (
+          /* ===== ACTIVE CHAT SCREEN (Exact ChatGPT Bubbleless Reading Experience) ===== */
+          <>
+            <header className="relative z-20 shrink-0 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/92 pt-[env(safe-area-inset-top)] backdrop-blur-md">
+              <div className="flex h-15 items-center justify-between gap-2 px-3 sm:px-5">
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hapticLight()
+                      void stopSpeaking()
+                      setSpeakingMessageId(null)
+                      setActiveView('home')
+                    }}
+                    title="Back to Home"
+                    aria-label="Back to Home"
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)] md:hidden"
+                  >
+                    <ChevronLeft className="h-5 w-5" strokeWidth={1.8} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleToggleSidebar}
+                    title="Toggle sidebar"
+                    aria-label="Toggle chat history sidebar"
+                    className="hidden h-10 w-10 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)] md:inline-flex"
+                  >
+                    <Menu className="h-5 w-5" strokeWidth={1.7} />
+                  </button>
+                </div>
+
+                {/* Center Model Pill + tiny Project badge */}
+                <div className="flex min-w-0 items-center justify-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hapticLight()
+                      setModelPickerOpen(true)
+                    }}
+                    disabled={isStreaming}
+                    aria-label="Switch model"
+                    className="inline-flex h-9 max-w-[190px] items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                  >
+                    <span className="truncate">
+                      {activeModelMeta?.shortLabel || activeModelMeta?.label || model}
+                    </span>
+                  </button>
+                  {activeProjectForHeader && (
+                    <button
+                      type="button"
+                      onClick={() => handleEditProject(activeProjectForHeader)}
+                      className="hidden max-w-[110px] items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-muted)] transition hover:text-[var(--text-primary)] sm:inline-flex"
+                    >
+                      <Folder className="h-2.5 w-2.5 shrink-0" />
+                      <span className="truncate">{activeProjectForHeader.name}</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Right: New Chat + overflow menu */}
+                <div className="relative flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={handleNewChat}
+                    title="New Chat"
+                    aria-label="Start new chat"
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
+                  >
+                    <SquarePen className="h-[19px] w-[19px]" strokeWidth={1.75} />
+                  </button>
+
+                  {activeChatId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticLight()
+                        setChatMenuOpen((prev) => !prev)
+                      }}
+                      aria-label="Chat options"
+                      aria-expanded={chatMenuOpen}
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
+                    >
+                      <MoreHorizontal className="h-5 w-5" strokeWidth={1.8} />
+                    </button>
+                  )}
+
+                  {chatMenuOpen && activeConversation && (
+                    <>
+                      <div
+                        onClick={() => setChatMenuOpen(false)}
+                        className="fixed inset-0 z-30"
+                      />
+                      <div className="fixed top-[calc(3.75rem+env(safe-area-inset-top))] right-3 z-40 w-52 overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] p-1.5 animate-fade-up">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setChatMenuOpen(false)
+                            setActiveRenameDraft(activeConversation.title || 'New Chat')
+                            setRenamingActiveChat(true)
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                        >
+                          <Pencil className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                          <span>Rename</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setChatMenuOpen(false)
+                            handleExportChat(activeConversation.id, 'md')
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                        >
+                          <Download className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                          <span>Export Markdown</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setChatMenuOpen(false)
+                            handleExportChat(activeConversation.id, 'txt')
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                        >
+                          <FileText className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                          <span>Export Text</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setChatMenuOpen(false)
+                            handleToggleArchiveChat(activeConversation.id)
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                        >
+                          <Archive className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                          <span>{activeConversation.archived ? 'Unarchive' : 'Archive'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setChatMenuOpen(false)
+                            hapticWarning()
+                            handleDeleteChat(activeConversation.id)
+                            setActiveView('home')
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Inline rename bar when triggered from overflow menu */}
+              {renamingActiveChat && activeConversation && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    handleRenameChat(activeConversation.id, activeRenameDraft)
+                    setRenamingActiveChat(false)
+                  }}
+                  className="mx-auto flex max-w-3xl items-center gap-2 border-t border-[var(--border-hairline)] px-4 py-2"
+                >
+                  <input
+                    type="text"
+                    autoFocus
+                    maxLength={80}
+                    value={activeRenameDraft}
+                    onChange={(e) => setActiveRenameDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') setRenamingActiveChat(false)
+                    }}
+                    className="h-8 min-w-0 flex-1 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-xs text-[var(--text-primary)] outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="h-8 rounded-full bg-[var(--accent-pill-bg)] px-3 text-xs font-semibold text-[var(--accent-pill-fg)]"
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRenamingActiveChat(false)}
+                    className="h-8 rounded-full border border-[var(--border-hairline)] px-3 text-xs text-[var(--text-muted)]"
+                  >
+                    Cancel
+                  </button>
+                </form>
+              )}
+            </header>
+
+            <main
+              ref={scrollContainerRef}
+              onScroll={handleScroll}
+              className="relative z-10 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 sm:px-6"
+            >
+              <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-6 py-5 pb-6">
                 {messages.map((msg) => (
                   <ChatMessageRow
                     key={msg.id}
@@ -3275,277 +3920,50 @@ export default function App() {
                 ))}
                 <div ref={messagesEndRef} />
               </div>
-            )}
-          </div>
-        </main>
+            </main>
+          </>
+        )}
 
-        {/* Airy floating bottom composer */}
-        <footer className="relative z-20 shrink-0 px-3.5 pt-2 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:px-6 sm:pb-5">
-          <form onSubmit={handleSubmit} className="mx-auto w-full max-w-3xl">
-            <input
-              ref={fileInputRef}
-              type="file"
-              onChange={handleFileSelected}
-              accept=".pdf,.docx,.txt,.md,.csv,.json,.xml,.html,.css,.js,.jsx,.ts,.tsx,.py,.java,.c,.cpp,.sql,.log,image/*"
-              className="hidden"
-            />
+        {/* Shared floating expandable Composer (Home & Chat) */}
+        {isChatOrHome && <footer className="relative z-20 shrink-0">{sharedComposer}</footer>}
 
-            {/* Memory saved confirmation notice */}
-            {memoryNotice && (
-              <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-white/[0.18] bg-[#0A0A0A] px-3 py-1.5 text-xs text-white/90 animate-fade-up">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <Bookmark className="h-3.5 w-3.5 shrink-0 text-white" />
-                  <span className="truncate">{memoryNotice}</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setMemoryNotice('')}
-                  aria-label="Dismiss memory notice"
-                  className="shrink-0 text-white/45 hover:text-white"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            )}
-
-            {/* Voice recording / transcribing / error indicator */}
-            {(isDictating || isTranscribing || voiceError) && (
-              <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-white/[0.14] bg-[#0A0A0A] px-3 py-1.5 text-xs">
-                {voiceError ? (
-                  <span className="flex items-center gap-1.5 text-white/85">
-                    <AlertCircle className="h-3.5 w-3.5 shrink-0 text-white" />
-                    <span>{voiceError}</span>
-                  </span>
-                ) : isTranscribing ? (
-                  <span className="flex min-w-0 items-center gap-2 text-white/80">
-                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-white" />
-                    <span className="truncate">Transcribing with Whisper…</span>
-                  </span>
-                ) : (
-                  <span className="flex min-w-0 items-center gap-2 text-white/85">
-                    <span className="h-2 w-2 shrink-0 rounded-full bg-white animate-pulse" />
-                    <span className="truncate">
-                      Recording… Tap mic to stop &amp; transcribe
-                    </span>
-                  </span>
-                )}
-              </div>
-            )}
-
-            {/* Active chat persisted document context indicator */}
-            {activeChatDocs.length > 0 && attachments.length === 0 && !uploadingFileName && (
-              <div className="mb-2 flex flex-wrap items-center gap-1.5">
-                {activeChatDocs.map((doc) => (
-                  <span
-                    key={doc.id || doc.name}
-                    className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#0A0A0A] px-2.5 py-1 text-[11px] text-white/65"
-                  >
-                    <FileText className="h-3 w-3 shrink-0 text-white/75" />
-                    <span className="max-w-[200px] truncate">{doc.name}</span>
-                    <span className="shrink-0 text-white/40">active</span>
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {/* Attachment upload preview chips & status */}
-            {(uploadingFileName || uploadError || attachments.length > 0) && (
-              <div className="mb-2 space-y-1.5">
-                {uploadError && (
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.2] bg-[#0A0A0A] px-3 py-1.5 text-xs text-white/85">
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <AlertCircle className="h-3.5 w-3.5 shrink-0 text-white" />
-                      <span className="truncate">{uploadError}</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setUploadError('')}
-                      aria-label="Dismiss upload error"
-                      className="shrink-0 text-white/50 hover:text-white"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                )}
-
-                <div className="flex flex-wrap gap-2">
-                  {attachments.map((att) => (
-                    <div
-                      key={att.id}
-                      className="inline-flex max-w-full items-center gap-2 rounded-xl border border-white/[0.16] bg-[#0A0A0A] py-1.5 pl-2 pr-1.5 text-xs text-white"
-                    >
-                      {att.type === 'image' && att.dataUrl ? (
-                        <img
-                          src={att.dataUrl}
-                          alt={att.name}
-                          className="h-8 w-8 shrink-0 rounded-lg border border-white/[0.1] object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.08] text-white">
-                          <FileText className="h-4 w-4" />
-                        </div>
-                      )}
-                      <div className="min-w-0">
-                        <p className="max-w-[160px] truncate text-xs font-medium text-white sm:max-w-[220px]">
-                          {att.name}
-                        </p>
-                        <p className="text-[10px] text-white/45">
-                          {formatFileSize(att.size)}
-                          {att.truncated ? ' · truncated' : ''}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveAttachment(att.id)}
-                        aria-label={`Remove ${att.name}`}
-                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-white/50 transition hover:bg-white/[0.12] hover:text-white"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
-
-                  {uploadingFileName && (
-                    <div className="inline-flex max-w-full items-center gap-2 rounded-xl border border-white/[0.14] bg-[#0A0A0A] px-3 py-2 text-xs text-white/80">
-                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-white" />
-                      <span className="max-w-[180px] truncate">
-                        Reading {uploadingFileName}…
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            <div className="relative flex items-end gap-1.5 rounded-2xl border border-white/[0.14] bg-[#0A0A0A] p-2 shadow-[0_14px_38px_-18px_rgba(0,0,0,0.9)] transition focus-within:border-white/40 sm:gap-2">
-              {/* Attach file / image button */}
-              <button
-                type="button"
-                onClick={handleOpenFilePicker}
-                disabled={isStreaming || Boolean(uploadingFileName)}
-                title="Attach PDF, DOCX, code, text, or image"
-                aria-label="Attach file or image"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white/65 transition hover:bg-[#141414] hover:text-white active:scale-[0.95] disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {uploadingFileName ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Paperclip className="h-4 w-4" />
-                )}
-              </button>
-
-              <textarea
-                ref={textareaRef}
-                rows={1}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={handleKeyDown}
-                placeholder="Ask anything…"
-                className="max-h-[160px] min-h-[40px] min-w-0 flex-1 resize-none bg-transparent px-1 py-2 text-base leading-relaxed text-white placeholder-white/40 outline-none sm:max-h-[180px] sm:px-2 sm:text-[15px]"
-              />
-
-              {/* Web Search toggle pill */}
-              <button
-                type="button"
-                onClick={() => {
-                  hapticLight()
-                  setWebSearchEnabled((prev) => !prev)
-                }}
-                disabled={isStreaming}
-                aria-pressed={webSearchEnabled}
-                title={webSearchEnabled ? 'Web search enabled' : 'Enable web search'}
-                aria-label={webSearchEnabled ? 'Disable web search' : 'Enable web search'}
-                className={`flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition active:scale-[0.95] disabled:cursor-not-allowed disabled:opacity-40 ${
-                  webSearchEnabled
-                    ? 'border-white bg-white text-black'
-                    : 'border-white/[0.14] bg-transparent text-white/60 hover:border-white/30 hover:text-white'
-                }`}
-              >
-                <Globe className="h-3.5 w-3.5 shrink-0" />
-                <span className="hidden sm:inline">Web</span>
-              </button>
-
-              {/* Voice dictation mic button (MediaRecorder + Groq Whisper) */}
-              <button
-                type="button"
-                onClick={handleToggleDictation}
-                disabled={isStreaming || isTranscribing}
-                title={
-                  isTranscribing
-                    ? 'Transcribing audio'
-                    : isDictating
-                      ? 'Stop recording'
-                      : 'Voice input'
-                }
-                aria-label={
-                  isTranscribing
-                    ? 'Transcribing audio'
-                    : isDictating
-                      ? 'Stop voice recording'
-                      : 'Start voice recording'
-                }
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition active:scale-[0.95] disabled:cursor-not-allowed disabled:opacity-40 ${
-                  isDictating
-                    ? 'border border-white bg-white text-black animate-pulse'
-                    : 'text-white/60 hover:bg-[#141414] hover:text-white'
-                }`}
-              >
-                {isTranscribing ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Mic className="h-4 w-4" />
-                )}
-              </button>
-
-              {isStreaming ? (
-                <button
-                  type="button"
-                  onClick={handleStop}
-                  title="Stop generating"
-                  aria-label="Stop generating"
-                  className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.2] bg-[#141414] px-3 text-xs font-medium text-white transition hover:bg-white hover:text-black active:scale-[0.97]"
-                >
-                  <Square className="h-3.5 w-3.5 fill-current" />
-                  <span className="hidden sm:inline">Stop</span>
-                </button>
-              ) : uploadingFileName ? (
-                <button
-                  type="button"
-                  disabled
-                  title="Reading file…"
-                  aria-label="Reading file, send disabled"
-                  className="flex h-9 w-9 shrink-0 cursor-not-allowed items-center justify-center rounded-xl bg-white/30 text-black/70"
-                >
-                  <ArrowUp className="h-4 w-4 stroke-[2.25]" />
-                </button>
-              ) : canSend ? (
-                <button
-                  type="submit"
-                  title="Send message"
-                  aria-label="Send message"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-black transition hover:bg-white/85 active:scale-[0.95]"
-                >
-                  <ArrowUp className="h-4 w-4 stroke-[2.25]" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleOpenLiveVoice}
-                  title="Live Voice mode"
-                  aria-label="Open Live Voice mode"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-black transition hover:bg-white/85 active:scale-[0.95]"
-                >
-                  <AudioLines className="h-4 w-4" />
-                </button>
-              )}
-            </div>
-          </form>
-        </footer>
+        {/* Mobile-first Bottom Navigation Bar (auto-hidden in active chat & when keyboard is open) */}
+        {showBottomNav && (
+          <BottomNav
+            activeView={activeView}
+            hasActiveChat={Boolean(activeChatId)}
+            pinnedTools={pinnedTools}
+            onSelectHome={() => setActiveView('home')}
+            onSelectDot={() => {
+              if (activeChatId) setActiveView('chat')
+              else {
+                setActiveView('home')
+                setTimeout(() => textareaRef.current?.focus(), 60)
+              }
+            }}
+            onSelectTool={handleOpenTool}
+            onSelectMore={() => setActiveView('more')}
+          />
+        )}
       </div>
+
+      {/* Portaled ChatGPT-style Attachment Bottom Sheet */}
+      <AttachmentSheet
+        isOpen={attachmentSheetOpen}
+        webSearchEnabled={webSearchEnabled}
+        onClose={() => setAttachmentSheetOpen(false)}
+        onPickCamera={() => cameraInputRef.current?.click()}
+        onPickPhotos={() => photoInputRef.current?.click()}
+        onPickFiles={handleOpenFilePicker}
+        onToggleWebSearch={() => setWebSearchEnabled((prev) => !prev)}
+      />
+
       {/* Settings modal */}
       <SettingsModal
         isOpen={settingsOpen}
         settings={settings}
+        theme={theme}
+        focusSection={settingsFocusSection}
         defaultSystemPrompt={DEFAULT_SYSTEM_PROMPT}
         conversationCount={conversations.filter((c) => c.messages.length > 0).length}
         user={user}
@@ -3557,8 +3975,10 @@ export default function App() {
         isCloudSynced={Boolean(user)}
         deleteConfirmOpenExternal={deleteConfirmOpen}
         onDeleteConfirmChange={setDeleteConfirmOpen}
+        onChangeTheme={setTheme}
         onClose={() => {
           setDeleteConfirmOpen(false)
+          setSettingsFocusSection(null)
           setSettingsOpen(false)
         }}
         onUpdateSettings={handleUpdateSettings}
@@ -3595,7 +4015,7 @@ export default function App() {
         onClose={() => setAuthModalOpen(false)}
       />
 
-      {/* Gemini-style Live Voice overlay */}
+      {/* Live Voice overlay */}
       <LiveVoiceOverlay
         isOpen={liveVoiceOpen}
         voiceState={liveVoiceState}
@@ -3608,7 +4028,7 @@ export default function App() {
         onToggleMute={() => {
           setVoiceMuted((prev) => {
             const next = !prev
-            if (next) stopSpeaking()
+            if (next) void stopSpeaking()
             return next
           })
         }}

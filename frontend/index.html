@@ -1,17 +1,27 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" href="/logo.png" />
     <link rel="apple-touch-icon" href="/pwa-192x192.png" />
-    <meta name="theme-color" content="#000000" />
+    <meta name="theme-color" content="#0D0D0D" />
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
     <title>ONE7 AI</title>
+    <script>
+      try {
+        var t = localStorage.getItem('one7_ai_theme_v1');
+        if (t === 'dark' || t === 'black' || t === 'light') {
+          document.documentElement.setAttribute('data-theme', t);
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (m) m.setAttribute('content', t === 'light' ? '#FFFFFF' : t === 'black' ? '#000000' : '#0D0D0D');
+        }
+      } catch (e) {}
+    </script>
   </head>
-  <body class="bg-[#000000] text-[#FFFFFF] antialiased selection:bg-[#FFFFFF] selection:text-[#000000]">
+  <body>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

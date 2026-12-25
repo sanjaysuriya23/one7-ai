@@ -10,6 +10,7 @@ export default function ModelPicker({
   disabled,
   quotaMap,
   isOpen,
+  hideTrigger = false,
   onOpenChange,
   onChange,
 }) {
@@ -123,16 +124,16 @@ export default function ModelPicker({
     <div className="flex h-full max-h-[inherit] flex-col">
       {/* Mobile grab handle */}
       <div className="flex shrink-0 justify-center pt-3 pb-1 sm:hidden">
-        <span className="h-1 w-10 rounded-full bg-white/25" />
+        <span className="h-1 w-10 rounded-full bg-[var(--border-strong)]" />
       </div>
 
       {/* Sheet Header */}
-      <div className="flex shrink-0 items-center justify-between border-b border-white/[0.12] px-4 py-3">
+      <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="text-sm font-semibold tracking-tight text-white">
+          <span className="text-sm font-semibold tracking-tight text-[var(--text-primary)]">
             Choose Model
           </span>
-          <span className="rounded-md bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] text-white/60">
+          <span className="rounded-md bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
             {models.length}
           </span>
         </div>
@@ -141,30 +142,30 @@ export default function ModelPicker({
           type="button"
           onClick={handleClose}
           aria-label="Close model selector"
-          className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-white/70 transition hover:bg-white/[0.08] hover:text-white"
+          className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
         >
           <X className="h-5 w-5" />
         </button>
       </div>
 
       {/* Search bar */}
-      <div className="shrink-0 border-b border-white/[0.08] p-3">
+      <div className="shrink-0 border-b border-[var(--border-hairline)] p-3">
         <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-white/40" />
+          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
           <input
             ref={searchInputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search models…"
-            className="h-10 w-full rounded-xl border border-white/[0.14] bg-[#141414] pr-9 pl-9 text-base text-white placeholder-white/35 transition outline-none focus:border-white/50 sm:h-9 sm:text-xs"
+            className="h-10 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] pr-9 pl-9 text-base text-[var(--text-primary)] placeholder-[var(--text-muted)] transition outline-none focus:border-[var(--border-strong)] sm:h-9 sm:text-xs"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
               aria-label="Clear search"
-              className="absolute top-1/2 right-2 -translate-y-1/2 rounded-lg p-1 text-white/45 hover:text-white"
+              className="absolute top-1/2 right-2 -translate-y-1/2 rounded-lg p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -175,7 +176,7 @@ export default function ModelPicker({
       {/* Grouped model rows */}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2.5">
         {filteredGroups.length === 0 ? (
-          <div className="py-10 text-center text-xs text-white/45">
+          <div className="py-10 text-center text-xs text-[var(--text-muted)]">
             No models match &ldquo;{query}&rdquo;
           </div>
         ) : (
@@ -183,9 +184,9 @@ export default function ModelPicker({
             <div key={group.label} className="mb-3.5 last:mb-0">
               <div className="flex items-center gap-1.5 px-2.5 py-1.5">
                 {group.label === 'Ultra-Fast' && (
-                  <Zap className="h-3 w-3 text-white/75" />
+                  <Zap className="h-3 w-3 text-[var(--text-muted)]" />
                 )}
-                <p className="text-[10px] font-semibold tracking-[0.14em] text-white/50 uppercase">
+                <p className="text-[10px] font-semibold tracking-[0.14em] text-[var(--text-muted)] uppercase">
                   {group.label}
                 </p>
               </div>
@@ -202,49 +203,49 @@ export default function ModelPicker({
                         onClick={() => handleSelect(m.id)}
                         className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-3 text-left transition active:scale-[0.99] ${
                           isActive
-                            ? 'border-white/30 bg-[#141414] text-white'
-                            : 'border-white/[0.08] bg-[#0D0D0D] text-white/85 hover:border-white/20 hover:bg-[#141414]'
+                            ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                            : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
                         }`}
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="truncate text-[13px] font-semibold text-white">
+                            <span className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
                               {m.label}
                             </span>
                             <div className="flex shrink-0 items-center gap-1">
                               {m.speed && (
-                                <span className="rounded-md border border-white/[0.14] bg-black px-1.5 py-0.5 font-mono text-[10px] text-white/75 whitespace-nowrap">
+                                <span className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)] whitespace-nowrap">
                                   {m.speed}
                                 </span>
                               )}
                               {m.context && (
-                                <span className="rounded-md bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] text-white/65 whitespace-nowrap">
+                                <span className="rounded-md bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)] whitespace-nowrap">
                                   {m.context}
                                 </span>
                               )}
                             </div>
                           </div>
 
-                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-white/50">
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
                             <span className="truncate">{m.specialty}</span>
-                            <span className="text-white/25">·</span>
+                            <span className="opacity-40">·</span>
                             <span className="shrink-0">{m.provider}</span>
                           </div>
 
                           {m.capabilities && (
                             <div className="mt-1.5 flex flex-wrap items-center gap-1">
                               {m.capabilities.vision && (
-                                <span className="rounded-md border border-white/[0.16] bg-black px-1.5 py-0.5 text-[9px] font-medium tracking-wide text-white/80 uppercase">
+                                <span className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[9px] font-medium tracking-wide text-[var(--text-muted)] uppercase">
                                   Vision
                                 </span>
                               )}
                               {m.capabilities.fast && (
-                                <span className="rounded-md border border-white/[0.16] bg-black px-1.5 py-0.5 text-[9px] font-medium tracking-wide text-white/80 uppercase">
+                                <span className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[9px] font-medium tracking-wide text-[var(--text-muted)] uppercase">
                                   Fast
                                 </span>
                               )}
                               {m.capabilities.reasoning && (
-                                <span className="rounded-md border border-white/[0.16] bg-black px-1.5 py-0.5 text-[9px] font-medium tracking-wide text-white/80 uppercase">
+                                <span className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[9px] font-medium tracking-wide text-[var(--text-muted)] uppercase">
                                   Reasoning
                                 </span>
                               )}
@@ -252,19 +253,17 @@ export default function ModelPicker({
                           )}
 
                           <div className="mt-2 flex items-center gap-2">
-                            <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/[0.1]">
+                            <div className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--border-hairline)]">
                               <div
                                 className={`h-full rounded-full transition-all duration-300 ${
-                                  quota.exhausted ? 'bg-white/25' : 'bg-white'
+                                  quota.exhausted
+                                    ? 'bg-[var(--text-subtle)]'
+                                    : 'bg-[var(--text-primary)]'
                                 }`}
                                 style={{ width: `${quota.percentRemaining}%` }}
                               />
                             </div>
-                            <span
-                              className={`shrink-0 font-mono text-[10px] whitespace-nowrap ${
-                                quota.exhausted ? 'text-white/45' : 'text-white/60'
-                              }`}
-                            >
+                            <span className="shrink-0 font-mono text-[10px] whitespace-nowrap text-[var(--text-muted)]">
                               {quota.exhausted
                                 ? `Resets ${quota.resetLabel}`
                                 : `${quota.percentRemaining}% left · 5h`}
@@ -274,7 +273,9 @@ export default function ModelPicker({
 
                         <span
                           className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full transition ${
-                            isActive ? 'bg-white text-black' : 'opacity-0'
+                            isActive
+                              ? 'bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)]'
+                              : 'opacity-0'
                           }`}
                         >
                           <Check className="h-3 w-3 stroke-[2.75]" />
@@ -304,7 +305,7 @@ export default function ModelPicker({
                 top: `${popoverCoords.top}px`,
                 right: `${popoverCoords.right}px`,
               }}
-              className="fixed z-[9999] hidden max-h-[min(520px,78dvh)] w-[410px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-white/[0.16] bg-[#0A0A0A] shadow-[0_24px_70px_-14px_rgba(0,0,0,0.95)] sm:flex animate-fade-up"
+              className="fixed z-[9999] hidden max-h-[min(520px,78dvh)] w-[410px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] sm:flex animate-fade-up"
             >
               {panelContent}
             </div>
@@ -318,9 +319,9 @@ export default function ModelPicker({
             >
               <div
                 onClick={handleClose}
-                className="fixed inset-0 bg-black/85"
+                className="fixed inset-0 bg-[var(--bg-backdrop)]"
               />
-              <div className="relative z-10 flex max-h-full w-full flex-col overflow-hidden rounded-t-2xl border-t border-white/[0.18] bg-[#0A0A0A] pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-18px_50px_-10px_rgba(0,0,0,0.95)] animate-fade-up">
+              <div className="relative z-10 flex max-h-full w-full flex-col overflow-hidden rounded-t-[26px] border-t border-[var(--border-hairline)] bg-[var(--bg-sidebar)] pb-[max(1rem,env(safe-area-inset-bottom))] animate-fade-up">
                 {panelContent}
               </div>
             </div>
@@ -331,27 +332,29 @@ export default function ModelPicker({
 
   return (
     <>
-      <div className="relative min-w-0 flex-1 max-w-[205px] sm:max-w-[260px]">
-        <button
-          ref={triggerRef}
-          type="button"
-          disabled={disabled}
-          onClick={() => setOpen((prev) => !prev)}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          title={activeModel?.label || value}
-          className="flex h-11 w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-white/[0.14] bg-[#0D0D0D] px-3 text-xs font-medium text-white transition hover:border-white/30 focus:border-white/55 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 sm:h-10 sm:text-[13px]"
-        >
-          <span className="min-w-0 truncate">
-            {activeModel?.shortLabel || activeModel?.label || value}
-          </span>
-          <ChevronDown
-            className={`h-4 w-4 shrink-0 text-white/55 transition-transform duration-150 ${
-              open ? 'rotate-180' : ''
-            }`}
-          />
-        </button>
-      </div>
+      {!hideTrigger && (
+        <div className="relative min-w-0 max-w-[205px] sm:max-w-[260px]">
+          <button
+            ref={triggerRef}
+            type="button"
+            disabled={disabled}
+            onClick={() => setOpen((prev) => !prev)}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            title={activeModel?.label || value}
+            className="flex h-9 w-full min-w-0 items-center justify-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 sm:text-[13px]"
+          >
+            <span className="min-w-0 truncate">
+              {activeModel?.shortLabel || activeModel?.label || value}
+            </span>
+            <ChevronDown
+              className={`h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform duration-150 ${
+                open ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+        </div>
+      )}
       {overlay}
     </>
   )

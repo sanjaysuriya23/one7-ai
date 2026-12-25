@@ -128,25 +128,25 @@ export default function AuthModal({
       {/* Backdrop */}
       <div
         onClick={handleClose}
-        className="fixed inset-0 bg-black/85 transition-opacity"
+        className="fixed inset-0 bg-[var(--bg-backdrop)] transition-opacity"
       />
 
       {/* Panel */}
-      <div className="relative z-10 w-full max-w-md overflow-hidden rounded-2xl border border-white/[0.14] bg-[#0A0A0A] shadow-[0_24px_80px_-16px_rgba(0,0,0,0.9)] animate-fade-up">
+      <div className="relative z-10 w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] animate-fade-up">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/[0.1] px-5 py-4">
+        <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/[0.08] text-white">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--bg-surface)] text-[var(--text-primary)]">
               <Cloud className="h-4 w-4" />
             </div>
             <div>
               <h2
                 id="auth-modal-title"
-                className="text-sm font-semibold tracking-wide text-white"
+                className="text-sm font-semibold tracking-wide text-[var(--text-primary)]"
               >
                 {mode === 'signin' ? 'Sign In' : 'Create Account'}
               </h2>
-              <p className="text-[11px] text-white/55">
+              <p className="text-[11px] text-[var(--text-muted)]">
                 Sync conversations across devices
               </p>
             </div>
@@ -156,7 +156,7 @@ export default function AuthModal({
             type="button"
             onClick={handleClose}
             aria-label="Close sign in dialog"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/55 transition hover:bg-white/[0.08] hover:text-white"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -164,14 +164,14 @@ export default function AuthModal({
 
         {/* Mode toggle */}
         <div className="px-5 pt-4">
-          <div className="grid grid-cols-2 gap-1 rounded-xl border border-white/[0.1] bg-[#141414] p-1">
+          <div className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1">
             <button
               type="button"
               onClick={() => switchMode('signin')}
               className={`rounded-lg py-1.5 text-xs font-semibold transition ${
                 mode === 'signin'
-                  ? 'bg-white text-black'
-                  : 'text-white/60 hover:text-white'
+                  ? 'bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
               Sign In
@@ -181,8 +181,8 @@ export default function AuthModal({
               onClick={() => switchMode('signup')}
               className={`rounded-lg py-1.5 text-xs font-semibold transition ${
                 mode === 'signup'
-                  ? 'bg-white text-black'
-                  : 'text-white/60 hover:text-white'
+                  ? 'bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
               Sign Up
@@ -193,15 +193,15 @@ export default function AuthModal({
         {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-4 p-5">
           {error && (
-            <div className="flex items-start gap-2 rounded-xl border border-white/[0.22] bg-[#141414] px-3 py-2.5 text-xs text-white">
-              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
+            <div className="flex items-start gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2.5 text-xs text-[var(--text-primary)]">
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-primary)]" />
               <span>{error}</span>
             </div>
           )}
 
           {notice && (
-            <div className="flex items-start gap-2 rounded-xl border border-white/[0.22] bg-[#141414] px-3 py-2.5 text-xs text-white/90">
-              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
+            <div className="flex items-start gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2.5 text-xs text-[var(--text-primary)]">
+              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-primary)]" />
               <span>{notice}</span>
             </div>
           )}
@@ -209,7 +209,7 @@ export default function AuthModal({
           <div>
             <label
               htmlFor="auth-email"
-              className="mb-1.5 block text-xs font-medium text-white/80"
+              className="mb-1.5 block text-xs font-medium text-[var(--text-primary)]"
             >
               Email
             </label>
@@ -221,14 +221,14 @@ export default function AuthModal({
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              className="h-10 w-full rounded-xl border border-white/[0.12] bg-[#141414] px-3.5 text-base text-white placeholder-white/35 transition outline-none focus:border-white/55 sm:text-sm"
+              className="h-10 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-base text-[var(--text-primary)] placeholder-[var(--text-muted)] transition outline-none focus:border-[var(--border-strong)] sm:text-sm"
             />
           </div>
 
           <div>
             <label
               htmlFor="auth-password"
-              className="mb-1.5 block text-xs font-medium text-white/80"
+              className="mb-1.5 block text-xs font-medium text-[var(--text-primary)]"
             >
               Password
             </label>
@@ -244,13 +244,13 @@ export default function AuthModal({
                 placeholder={
                   mode === 'signup' ? 'At least 6 characters' : 'Enter your password'
                 }
-                className="h-10 w-full rounded-xl border border-white/[0.12] bg-[#141414] pr-10 pl-3.5 text-base text-white placeholder-white/35 transition outline-none focus:border-white/55 sm:text-sm"
+                className="h-10 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] pr-10 pl-3.5 text-base text-[var(--text-primary)] placeholder-[var(--text-muted)] transition outline-none focus:border-[var(--border-strong)] sm:text-sm"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-md p-1 text-white/45 transition hover:text-white"
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-md p-1 text-[var(--text-muted)] transition hover:text-[var(--text-primary)]"
               >
                 {showPassword ? (
                   <EyeOff className="h-4 w-4" />
@@ -264,7 +264,7 @@ export default function AuthModal({
           <button
             type="submit"
             disabled={loading}
-            className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-white text-xs font-semibold tracking-wide text-black transition hover:bg-white/85 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-pill-bg)] text-xs font-semibold tracking-wide text-[var(--accent-pill-fg)] transition hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             <span>
@@ -278,7 +278,7 @@ export default function AuthModal({
             </span>
           </button>
 
-          <p className="text-center text-[11px] text-white/45">
+          <p className="text-center text-[11px] text-[var(--text-muted)]">
             Local chats stay saved in your browser when signed out.
           </p>
         </form>

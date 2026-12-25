@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   AlertCircle,
@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import { AGENTS } from '../data/agents'
 import MemorySection from '../features/memory/MemorySection'
+import { hapticLight } from '../services/nativeBridge'
 
 const AGENT_ICONS = {
   sparkles: Sparkles,
@@ -28,6 +29,12 @@ const AGENT_ICONS = {
   'graduation-cap': GraduationCap,
   'pen-tool': PenTool,
 }
+
+const THEME_OPTIONS = [
+  { id: 'dark', label: 'Dark' },
+  { id: 'black', label: 'Pure Black' },
+  { id: 'light', label: 'Light' },
+]
 
 function getTemperatureLabel(value) {
   if (value <= 0.3) return 'Precise'
@@ -59,14 +66,9 @@ function NicknameEditor({ initialNickname, isCloudSynced, onSaveNickname }) {
     setSavedNotice(false)
     try {
       const result = await onSaveNickname?.(draft)
-      if (typeof result?.nickname === 'string') {
-        setDraft(result.nickname)
-      }
-      if (result?.error) {
-        setError(result.error)
-      } else {
-        setSavedNotice(true)
-      }
+      if (typeof result?.nickname === 'string') setDraft(result.nickname)
+      if (result?.error) setError(result.error)
+      else setSavedNotice(true)
     } catch (err) {
       setError(
         err instanceof Error && err.message
@@ -81,16 +83,16 @@ function NicknameEditor({ initialNickname, isCloudSynced, onSaveNickname }) {
   return (
     <form
       onSubmit={handleSubmit}
-      className="mb-3 rounded-2xl border border-white/[0.14] bg-[#141414] p-4"
+      className="mb-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4"
     >
       <div className="mb-2 flex items-center justify-between gap-2">
         <label
           htmlFor="settings-nickname-input"
-          className="text-xs font-semibold tracking-wide text-white"
+          className="text-xs font-semibold tracking-wide text-[var(--text-primary)]"
         >
           Nickname
         </label>
-        <span className="text-[10px] text-white/45">
+        <span className="text-[10px] text-[var(--text-muted)]">
           {savedNotice
             ? 'Saved'
             : isCloudSynced
@@ -111,12 +113,12 @@ function NicknameEditor({ initialNickname, isCloudSynced, onSaveNickname }) {
             if (error) setError('')
           }}
           placeholder="What should ONE7 AI call you?"
-          className="h-9 min-w-0 flex-1 rounded-xl border border-white/[0.16] bg-black px-3 text-xs text-white placeholder-white/35 outline-none transition focus:border-white/55"
+          className="h-9 min-w-0 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none transition focus:border-[var(--border-strong)]"
         />
         <button
           type="submit"
           disabled={saving}
-          className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-white px-3.5 text-xs font-semibold text-black transition hover:bg-white/85 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[var(--accent-pill-bg)] px-3.5 text-xs font-semibold text-[var(--accent-pill-fg)] transition hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
         >
           {saving ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -132,8 +134,8 @@ function NicknameEditor({ initialNickname, isCloudSynced, onSaveNickname }) {
       </div>
 
       {error && (
-        <p className="mt-2 flex items-start gap-1.5 text-[11px] text-white/85">
-          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
+        <p className="mt-2 flex items-start gap-1.5 text-[11px] text-[var(--text-primary)]">
+          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>{error}</span>
         </p>
       )}
@@ -144,6 +146,8 @@ function NicknameEditor({ initialNickname, isCloudSynced, onSaveNickname }) {
 export default function SettingsModal({
   isOpen,
   settings,
+  theme = 'dark',
+  focusSection = null,
   defaultSystemPrompt,
   conversationCount,
   user,
@@ -154,6 +158,7 @@ export default function SettingsModal({
   isSupabaseConfigured,
   isCloudSynced,
   onClose,
+  onChangeTheme,
   onUpdateSettings,
   onSaveNickname,
   onToggleMemoryEnabled,
@@ -173,6 +178,7 @@ export default function SettingsModal({
   const [deletePhrase, setDeletePhrase] = useState('')
   const [deletingAccount, setDeletingAccount] = useState(false)
   const [accountError, setAccountError] = useState('')
+  const bodyRef = useRef(null)
 
   const showDeleteConfirm =
     typeof deleteConfirmOpenExternal === 'boolean'
@@ -189,7 +195,6 @@ export default function SettingsModal({
 
   useEffect(() => {
     if (!isOpen) return
-
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         setConfirmingClear(false)
@@ -200,15 +205,24 @@ export default function SettingsModal({
         onClose()
       }
     }
-
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isOpen, onClose, onDeleteConfirmChange])
 
+  useEffect(() => {
+    if (!isOpen || !focusSection || !bodyRef.current) return
+    const target = bodyRef.current.querySelector(`[data-section="${focusSection}"]`)
+    if (target) {
+      const id = setTimeout(() => {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }, 80)
+      return () => clearTimeout(id)
+    }
+  }, [isOpen, focusSection])
+
   if (!isOpen || typeof document === 'undefined') return null
 
   const isDefaultPrompt = settings.systemPrompt.trim() === defaultSystemPrompt.trim()
-  const temperaturePercent = Math.min(100, Math.max(0, (settings.temperature / 1.5) * 100))
   const displayName = user ? getDisplayName(user) : ''
   const avatarInitial = displayName ? displayName[0].toUpperCase() : 'U'
 
@@ -256,29 +270,27 @@ export default function SettingsModal({
       aria-modal="true"
       aria-labelledby="settings-modal-title"
     >
-      {/* Backdrop */}
       <div
         onClick={handleClose}
-        className="fixed inset-0 bg-black/85 transition-opacity"
+        className="fixed inset-0 bg-[var(--bg-backdrop)] transition-opacity"
       />
 
-      {/* Modal panel */}
-      <div className="relative z-10 flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-white/[0.14] bg-[#0A0A0A] shadow-[0_24px_80px_-16px_rgba(0,0,0,0.9)] animate-fade-up">
+      <div className="relative z-10 flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] animate-fade-up">
         {/* Header */}
-        <div className="flex shrink-0 items-center justify-between border-b border-white/[0.1] px-5 py-4">
+        <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-hairline)] px-5 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/[0.08] text-white">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--bg-surface)] text-[var(--text-primary)]">
               <Settings className="h-4 w-4" />
             </div>
             <div>
               <h2
                 id="settings-modal-title"
-                className="text-sm font-semibold tracking-wide text-white"
+                className="text-sm font-semibold tracking-wide text-[var(--text-primary)]"
               >
                 Settings
               </h2>
-              <p className="text-[11px] text-white/55">
-                Profile, model preferences, and app info
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Account, appearance, personalization, and app info
               </p>
             </div>
           </div>
@@ -287,21 +299,20 @@ export default function SettingsModal({
             type="button"
             onClick={handleClose}
             aria-label="Close settings"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-white/55 transition hover:bg-white/[0.08] hover:text-white"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Scrollable body */}
-        <div className="space-y-6 overflow-y-auto p-5">
-          {/* Profile & Account */}
+        {/* Scrollable grouped settings list */}
+        <div ref={bodyRef} className="space-y-6 overflow-y-auto p-5">
+          {/* Account & Profile */}
           <div>
-            <p className="mb-2.5 text-[10px] font-semibold tracking-[0.14em] text-white/45 uppercase">
+            <p className="mb-2.5 text-[10px] font-semibold tracking-[0.14em] text-[var(--text-muted)] uppercase">
               Profile &amp; Account
             </p>
 
-            {/* User Nickname (available for both guest & signed-in users) */}
             <NicknameEditor
               key={`${isOpen ? 'open' : 'closed'}-${user?.id || 'guest'}`}
               initialNickname={nickname}
@@ -310,42 +321,40 @@ export default function SettingsModal({
             />
 
             {user ? (
-              <div className="rounded-2xl border border-white/[0.14] bg-[#141414] p-4">
+              <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex min-w-0 items-center gap-3">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-sm font-bold text-black">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent-pill-bg)] text-sm font-bold text-[var(--accent-pill-fg)]">
                       {avatarInitial}
                     </div>
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-white">
+                      <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
                         {displayName}
                       </p>
-                      <p className="truncate text-xs text-white/60">
+                      <p className="truncate text-xs text-[var(--text-muted)]">
                         {user.email}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSignOut?.()
-                        handleClose()
-                      }}
-                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-white/[0.16] bg-black px-3 text-xs font-medium text-white transition hover:border-white hover:bg-white hover:text-black active:scale-[0.98]"
-                    >
-                      <LogOut className="h-3.5 w-3.5" />
-                      <span>Sign Out</span>
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSignOut?.()
+                      handleClose()
+                    }}
+                    className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)] active:scale-[0.98]"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    <span>Sign Out</span>
+                  </button>
                 </div>
 
                 {/* Delete Account */}
-                <div className="mt-4 border-t border-white/[0.1] pt-3.5">
+                <div className="mt-4 border-t border-[var(--border-hairline)] pt-3.5">
                   {!showDeleteConfirm ? (
                     <div className="flex items-center justify-between gap-3">
-                      <p className="text-[11px] text-white/50">
+                      <p className="text-[11px] text-[var(--text-muted)]">
                         Permanently remove your account and synced chats.
                       </p>
                       <button
@@ -354,22 +363,22 @@ export default function SettingsModal({
                           setShowDeleteConfirm(true)
                           setAccountError('')
                         }}
-                        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.2] px-2.5 text-[11px] font-medium text-white/80 transition hover:border-white hover:bg-white hover:text-black"
+                        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[var(--border-strong)] px-3 text-[11px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
                       >
                         <Trash2 className="h-3 w-3" />
                         <span>Delete Account</span>
                       </button>
                     </div>
                   ) : (
-                    <div className="space-y-3 rounded-xl border border-white/[0.22] bg-black p-3.5">
-                      <p className="text-xs font-medium text-white">
+                    <div className="space-y-3 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] p-3.5">
+                      <p className="text-xs font-medium text-[var(--text-primary)]">
                         Type <span className="font-mono font-bold">DELETE</span> to
                         permanently remove your account and chats.
                       </p>
 
                       {accountError && (
-                        <div className="flex items-start gap-2 rounded-lg border border-white/[0.22] bg-[#141414] px-3 py-2 text-[11px] text-white">
-                          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
+                        <div className="flex items-start gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-[11px] text-[var(--text-primary)]">
+                          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                           <span>{accountError}</span>
                         </div>
                       )}
@@ -379,7 +388,7 @@ export default function SettingsModal({
                         value={deletePhrase}
                         onChange={(e) => setDeletePhrase(e.target.value)}
                         placeholder="Type DELETE to confirm"
-                        className="h-9 w-full rounded-lg border border-white/[0.16] bg-[#141414] px-3 font-mono text-xs text-white placeholder-white/35 outline-none focus:border-white/60"
+                        className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 font-mono text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none"
                       />
 
                       <div className="flex items-center justify-end gap-2">
@@ -390,7 +399,7 @@ export default function SettingsModal({
                             setDeletePhrase('')
                             setAccountError('')
                           }}
-                          className="inline-flex h-8 items-center rounded-lg border border-white/[0.16] px-3 text-xs font-medium text-white/75 transition hover:bg-white/[0.08] hover:text-white"
+                          className="inline-flex h-8 items-center rounded-full border border-[var(--border-hairline)] px-3 text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
                         >
                           Cancel
                         </button>
@@ -401,11 +410,9 @@ export default function SettingsModal({
                             deletingAccount
                           }
                           onClick={handleDeleteAccountSubmit}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-white px-3 text-xs font-semibold text-black transition hover:bg-white/85 disabled:cursor-not-allowed disabled:opacity-40"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--accent-pill-bg)] px-3 text-xs font-semibold text-[var(--accent-pill-fg)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
                         >
-                          {deletingAccount && (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                          )}
+                          {deletingAccount && <Loader2 className="h-3 w-3 animate-spin" />}
                           <span>Permanently Delete</span>
                         </button>
                       </div>
@@ -414,8 +421,8 @@ export default function SettingsModal({
                 </div>
               </div>
             ) : isSupabaseConfigured ? (
-              <div className="rounded-2xl border border-white/[0.14] bg-[#141414] p-4">
-                <p className="text-xs text-white/70">
+              <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+                <p className="text-xs text-[var(--text-muted)]">
                   Sign in to sync your chats across web and Android.
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -425,7 +432,7 @@ export default function SettingsModal({
                       handleClose()
                       onOpenAuth?.('signin')
                     }}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-white px-4 text-xs font-semibold text-black transition hover:bg-white/85 active:scale-[0.98]"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--accent-pill-bg)] px-4 text-xs font-semibold text-[var(--accent-pill-fg)] transition hover:opacity-90"
                   >
                     <LogIn className="h-3.5 w-3.5" />
                     <span>Log In</span>
@@ -436,7 +443,7 @@ export default function SettingsModal({
                       handleClose()
                       onOpenAuth?.('signup')
                     }}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/[0.18] bg-black px-4 text-xs font-medium text-white transition hover:border-white hover:bg-white/[0.1] active:scale-[0.98]"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
                   >
                     <UserPlus className="h-3.5 w-3.5" />
                     <span>Create Account</span>
@@ -444,13 +451,48 @@ export default function SettingsModal({
                 </div>
               </div>
             ) : (
-              <div className="rounded-2xl border border-white/[0.12] bg-[#141414] p-3.5 text-xs text-white/55">
+              <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 text-xs text-[var(--text-muted)]">
                 Cloud accounts are not configured yet. Chats are saved locally in this browser.
               </div>
             )}
           </div>
 
-          {/* Memory */}
+          {/* Appearance Segmented Control */}
+          <div className="border-t border-[var(--border-hairline)] pt-5">
+            <p className="mb-2.5 text-[10px] font-semibold tracking-[0.14em] text-[var(--text-muted)] uppercase">
+              Appearance
+            </p>
+            <div
+              role="radiogroup"
+              aria-label="Theme appearance"
+              className="grid grid-cols-3 gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1"
+            >
+              {THEME_OPTIONS.map((opt) => {
+                const isSelected = theme === opt.id
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    onClick={() => {
+                      hapticLight()
+                      onChangeTheme?.(opt.id)
+                    }}
+                    className={`h-9 rounded-full text-xs font-semibold transition ${
+                      isSelected
+                        ? 'bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)]'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* Personalization / Memory */}
           <MemorySection
             memories={memories}
             memoryEnabled={memoryEnabled}
@@ -461,13 +503,13 @@ export default function SettingsModal({
           />
 
           {/* AI Agent Presets */}
-          <div className="border-t border-white/[0.1] pt-5">
+          <div className="border-t border-[var(--border-hairline)] pt-5">
             <div className="mb-2.5 flex items-center justify-between">
-              <span className="text-xs font-semibold tracking-wide text-white">
+              <span className="text-xs font-semibold tracking-wide text-[var(--text-primary)]">
                 Agent Presets
               </span>
               {settings.agentId === 'custom' && (
-                <span className="rounded-md border border-white/[0.14] bg-[#141414] px-2 py-0.5 text-[10px] font-medium text-white/60">
+                <span className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
                   Custom
                 </span>
               )}
@@ -485,15 +527,11 @@ export default function SettingsModal({
                     title={`${agent.tagline} · temp ${agent.temperature.toFixed(1)}`}
                     className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition active:scale-[0.98] ${
                       isActive
-                        ? 'border-white bg-white text-black'
-                        : 'border-white/[0.14] bg-[#141414] text-white/75 hover:border-white/35 hover:text-white'
+                        ? 'border-[var(--accent-pill-bg)] bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
                     }`}
                   >
-                    <Icon
-                      className={`h-3.5 w-3.5 ${
-                        isActive ? 'text-black' : 'text-white/55'
-                      }`}
-                    />
+                    <Icon className="h-3.5 w-3.5 opacity-80" />
                     <span>{agent.name}</span>
                   </button>
                 )
@@ -502,11 +540,11 @@ export default function SettingsModal({
           </div>
 
           {/* System Prompt */}
-          <div className="border-t border-white/[0.1] pt-5">
+          <div className="border-t border-[var(--border-hairline)] pt-5">
             <div className="mb-2 flex items-center justify-between gap-2">
               <label
                 htmlFor="settings-system-prompt"
-                className="text-xs font-semibold tracking-wide text-white"
+                className="text-xs font-semibold tracking-wide text-[var(--text-primary)]"
               >
                 System Prompt
               </label>
@@ -514,7 +552,7 @@ export default function SettingsModal({
                 type="button"
                 disabled={isDefaultPrompt && settings.agentId === 'general'}
                 onClick={() => onSelectAgent(AGENTS[0])}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-white/55 transition hover:bg-white/[0.08] hover:text-white disabled:cursor-not-allowed disabled:opacity-35"
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-35"
               >
                 <RotateCcw className="h-3 w-3" />
                 <span>Reset</span>
@@ -532,24 +570,24 @@ export default function SettingsModal({
                 })
               }
               placeholder={defaultSystemPrompt}
-              className="w-full resize-y rounded-xl border border-white/[0.12] bg-[#141414] px-3.5 py-2.5 text-xs leading-relaxed text-white placeholder-white/35 transition outline-none focus:border-white/55"
+              className="w-full resize-y rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--text-primary)] placeholder-[var(--text-muted)] transition outline-none focus:border-[var(--border-strong)]"
             />
           </div>
 
           {/* Temperature */}
-          <div className="border-t border-white/[0.1] pt-5">
+          <div className="border-t border-[var(--border-hairline)] pt-5">
             <div className="mb-3 flex items-center justify-between">
               <label
                 htmlFor="settings-temperature"
-                className="text-xs font-semibold tracking-wide text-white"
+                className="text-xs font-semibold tracking-wide text-[var(--text-primary)]"
               >
                 Temperature
               </label>
               <div className="flex items-center gap-2">
-                <span className="text-[11px] text-white/55">
+                <span className="text-[11px] text-[var(--text-muted)]">
                   {getTemperatureLabel(settings.temperature)}
                 </span>
-                <span className="min-w-[2.5rem] rounded-md bg-white/[0.1] px-2 py-0.5 text-center font-mono text-xs font-semibold text-white">
+                <span className="min-w-[2.5rem] rounded-md bg-[var(--bg-surface)] px-2 py-0.5 text-center font-mono text-xs font-semibold text-[var(--text-primary)]">
                   {settings.temperature.toFixed(1)}
                 </span>
               </div>
@@ -568,13 +606,10 @@ export default function SettingsModal({
                   agentId: 'custom',
                 })
               }
-              style={{
-                background: `linear-gradient(to right, #FFFFFF 0%, #FFFFFF ${temperaturePercent}%, rgba(255,255,255,0.16) ${temperaturePercent}%, rgba(255,255,255,0.16) 100%)`,
-              }}
-              className="h-1.5 w-full cursor-pointer appearance-none rounded-full accent-white outline-none"
+              className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[var(--border-strong)] accent-[var(--text-primary)] outline-none"
             />
 
-            <div className="mt-2 flex items-center justify-between text-[10px] text-white/45">
+            <div className="mt-2 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
               <span>0.0 · Precise</span>
               <span>0.7 · Balanced</span>
               <span>1.5 · Creative</span>
@@ -582,13 +617,13 @@ export default function SettingsModal({
           </div>
 
           {/* Chat history storage */}
-          <div className="border-t border-white/[0.1] pt-5">
-            <div className="flex flex-col gap-3 rounded-xl border border-white/[0.12] bg-[#141414] p-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="border-t border-[var(--border-hairline)] pt-5">
+            <div className="flex flex-col gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <p className="text-xs font-semibold text-white">
-                  Chat History
+                <p className="text-xs font-semibold text-[var(--text-primary)]">
+                  Data &amp; Chat History
                 </p>
-                <p className="mt-0.5 text-[11px] text-white/55">
+                <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
                   {conversationCount === 0
                     ? isCloudSynced
                       ? 'No saved conversations in Supabase.'
@@ -604,7 +639,7 @@ export default function SettingsModal({
                   type="button"
                   disabled={conversationCount === 0}
                   onClick={() => setConfirmingClear(true)}
-                  className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-white/[0.2] bg-transparent px-3 text-xs font-medium text-white transition hover:border-white hover:bg-white hover:text-black active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-35"
+                  className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-transparent px-3 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-35"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   <span>Clear all</span>
@@ -614,14 +649,14 @@ export default function SettingsModal({
                   <button
                     type="button"
                     onClick={() => setConfirmingClear(false)}
-                    className="inline-flex h-8 items-center justify-center rounded-lg border border-white/[0.14] px-2.5 text-xs font-medium text-white/75 transition hover:bg-white/[0.08] hover:text-white"
+                    className="inline-flex h-8 items-center justify-center rounded-full border border-[var(--border-hairline)] px-3 text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
                   >
                     Cancel
                   </button>
                   <button
                     type="button"
                     onClick={handleConfirmClear}
-                    className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-white px-3 text-xs font-semibold text-black transition hover:bg-white/85 active:scale-[0.98]"
+                    className="inline-flex h-8 items-center justify-center gap-1.5 rounded-full bg-[var(--accent-pill-bg)] px-3 text-xs font-semibold text-[var(--accent-pill-fg)] hover:opacity-90"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     <span>Confirm</span>
@@ -629,60 +664,46 @@ export default function SettingsModal({
                 </div>
               )}
             </div>
-            {confirmingClear && (
-              <p className="mt-2 text-[11px] text-white/75">
-                {isCloudSynced
-                  ? 'This permanently deletes all conversations from your Supabase account.'
-                  : 'This permanently deletes all saved conversations from this browser.'}
-              </p>
-            )}
           </div>
 
-          {/* Created By / About ONE7 AI — Monochrome sheen border card */}
-          <div className="border-t border-white/[0.1] pt-5">
-            <p className="mb-2.5 text-[10px] font-semibold tracking-[0.14em] text-white/45 uppercase">
+          {/* Creator Credit */}
+          <div className="border-t border-[var(--border-hairline)] pt-5">
+            <p className="mb-2.5 text-[10px] font-semibold tracking-[0.14em] text-[var(--text-muted)] uppercase">
               About ONE7 AI · Created By
             </p>
 
-            <div className="signature-gradient-border rounded-2xl p-[1px]">
-              <div className="relative overflow-hidden rounded-[15px] bg-[#000000] p-4">
-                <div
-                  aria-hidden="true"
-                  className="signature-gradient-bg pointer-events-none absolute inset-x-0 top-0 h-[2px] opacity-80"
-                />
-
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex items-center gap-3.5">
-                    <img
-                      src="/logo.png"
-                      alt="ONE7 AI"
-                      className="block h-11 w-11 shrink-0 rounded-xl bg-black object-cover ring-1 ring-white/[0.16]"
-                    />
-                    <div>
-                      <p className="text-sm font-semibold tracking-tight text-white">
-                        SANJAY SURIYA E
-                      </p>
-                      <p className="mt-0.5 text-xs text-white/60">
-                        Creator &amp; Developer
-                      </p>
-                    </div>
+            <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-3.5">
+                  <img
+                    src="/logo.png"
+                    alt="ONE7 AI"
+                    className="block h-11 w-11 shrink-0 rounded-xl bg-black object-cover ring-1 ring-[var(--border-hairline)]"
+                  />
+                  <div>
+                    <p className="text-sm font-semibold tracking-tight text-[var(--text-primary)]">
+                      SANJAY SURIYA E
+                    </p>
+                    <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                      Creator &amp; Developer
+                    </p>
                   </div>
-
-                  <a
-                    href="https://github.com/sanjaysuriya23"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-white/[0.18] bg-[#141414] px-3 text-xs font-medium text-white transition hover:border-white hover:bg-white hover:text-black active:scale-[0.98]"
-                  >
-                    <span>GitHub</span>
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
                 </div>
+
+                <a
+                  href="https://github.com/sanjaysuriya23"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
+                >
+                  <span>GitHub</span>
+                  <ExternalLink className="h-3 w-3" />
+                </a>
               </div>
             </div>
 
             {appBuild && (
-              <p className="mt-2.5 text-center font-mono text-[10px] tracking-wider text-white/35">
+              <p className="mt-2.5 text-center font-mono text-[10px] tracking-wider text-[var(--text-muted)]">
                 Build {appBuild}
               </p>
             )}
@@ -690,14 +711,14 @@ export default function SettingsModal({
         </div>
 
         {/* Footer */}
-        <div className="flex shrink-0 items-center justify-between border-t border-white/[0.1] px-5 py-3.5">
-          <span className="text-[11px] text-white/45">
+        <div className="flex shrink-0 items-center justify-between border-t border-[var(--border-hairline)] px-5 py-3.5">
+          <span className="text-[11px] text-[var(--text-muted)]">
             Saved automatically
           </span>
           <button
             type="button"
             onClick={handleClose}
-            className="inline-flex h-8 items-center justify-center rounded-xl bg-white px-4 text-xs font-semibold text-black transition hover:bg-white/85 active:scale-[0.98]"
+            className="inline-flex h-8 items-center justify-center rounded-full bg-[var(--accent-pill-bg)] px-4 text-xs font-semibold text-[var(--accent-pill-fg)] transition hover:opacity-90"
           >
             Done
           </button>

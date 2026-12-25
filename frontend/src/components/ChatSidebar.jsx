@@ -5,39 +5,34 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  Cloud,
-  CloudOff,
   Download,
   Folder,
   FolderPlus,
   Loader2,
   LogIn,
-  LogOut,
   MessageSquare,
   Pencil,
-  Plus,
   Search,
+  Settings,
+  SquarePen,
   Trash2,
   X,
 } from 'lucide-react'
-import { hapticWarning } from '../services/nativeBridge'
+import { hapticLight, hapticWarning } from '../services/nativeBridge'
 
-function formatRelativeTime(timestamp) {
-  if (!timestamp) return ''
-  const diffSeconds = Math.max(0, Math.floor((Date.now() - timestamp) / 1000))
-  if (diffSeconds < 60) return 'Just now'
-  const diffMinutes = Math.floor(diffSeconds / 60)
-  if (diffMinutes < 60) return `${diffMinutes}m`
-  const diffHours = Math.floor(diffMinutes / 60)
-  if (diffHours < 24) return `${diffHours}h`
-  const diffDays = Math.floor(diffHours / 24)
-  if (diffDays === 1) return 'Yesterday'
-  if (diffDays < 7) return `${diffDays}d`
-  return new Date(timestamp).toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-  })
+function getDateBucket(timestamp) {
+  if (!timestamp) return 'Older'
+  const now = new Date()
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const startOfYesterday = startOfToday - 24 * 60 * 60 * 1000
+  const startOf7Days = startOfToday - 7 * 24 * 60 * 60 * 1000
+  if (timestamp >= startOfToday) return 'Today'
+  if (timestamp >= startOfYesterday) return 'Yesterday'
+  if (timestamp >= startOf7Days) return 'Previous 7 Days'
+  return 'Older'
 }
+
+const BUCKET_ORDER = ['Today', 'Yesterday', 'Previous 7 Days', 'Older']
 
 function buildSearchSnippet(messages, lowerQuery) {
   if (!lowerQuery || !Array.isArray(messages)) return ''
@@ -47,11 +42,20 @@ function buildSearchSnippet(messages, lowerQuery) {
     if (idx === -1) continue
     const start = Math.max(0, idx - 22)
     const end = Math.min(content.length, idx + lowerQuery.length + 42)
-    const prefix = start > 0 ? '…' : ''
-    const suffix = end < content.length ? '…' : ''
-    return `${prefix}${content.slice(start, end).replace(/\s+/g, ' ').trim()}${suffix}`
+    return `${start > 0 ? '…' : ''}${content
+      .slice(start, end)
+      .replace(/\s+/g, ' ')
+      .trim()}${end < content.length ? '…' : ''}`
   }
   return ''
+}
+
+function getProfileLabel(user, nickname) {
+  if (nickname?.trim()) return nickname.trim()
+  const metaName = user?.user_metadata?.full_name || user?.user_metadata?.name || ''
+  if (String(metaName).trim()) return String(metaName).trim()
+  if (user?.email) return user.email.split('@')[0]
+  return 'Settings'
 }
 
 export default function ChatSidebar({
@@ -62,34 +66,40 @@ export default function ChatSidebar({
   desktopOpen,
   mobileOpen,
   user,
+  nickname,
   isSupabaseConfigured,
   isSyncingCloud,
   onCloseMobile,
   onSelectChat,
   onNewChat,
-  onNewChatInProject,
-  onSelectProject,
+  onOpenProjectsView,
   onOpenNewProject,
   onEditProject,
+  onSelectProject,
   onRenameChat,
   onToggleArchiveChat,
   onExportChat,
   onDeleteChat,
+  onOpenSettings,
   onOpenAuth,
-  onSignOut,
 }) {
   const [searchQuery, setSearchQuery] = useState('')
   const [editingChatId, setEditingChatId] = useState(null)
   const [renameDraft, setRenameDraft] = useState('')
   const [archivedExpanded, setArchivedExpanded] = useState(false)
-  const [projectsExpanded, setProjectsExpanded] = useState(true)
 
   const lowerQuery = searchQuery.trim().toLowerCase()
   const activeProject = projects.find((p) => p.id === activeProjectId) || null
 
-  const { activeChats, archivedChats } = useMemo(() => {
-    const active = []
+  const { groupedActive, activeCount, archivedChats } = useMemo(() => {
+    const buckets = {
+      Today: [],
+      Yesterday: [],
+      'Previous 7 Days': [],
+      Older: [],
+    }
     const archived = []
+    let count = 0
 
     for (const chat of conversations) {
       if (activeProjectId && chat.projectId !== activeProjectId) continue
@@ -98,11 +108,21 @@ export default function ChatSidebar({
       if (lowerQuery && !titleMatch && !snippet) continue
 
       const entry = { chat, snippet }
-      if (chat.archived) archived.push(entry)
-      else active.push(entry)
+      if (chat.archived) {
+        archived.push(entry)
+      } else {
+        buckets[getDateBucket(chat.updatedAt)].push(entry)
+        count += 1
+      }
     }
 
-    return { activeChats: active, archivedChats: archived }
+    return {
+      groupedActive: BUCKET_ORDER.map((label) => ({ label, items: buckets[label] })).filter(
+        (g) => g.items.length > 0,
+      ),
+      activeCount: count,
+      archivedChats: archived,
+    }
   }, [conversations, activeProjectId, lowerQuery])
 
   const startRename = (chat) => {
@@ -117,9 +137,7 @@ export default function ChatSidebar({
 
   const commitRename = (chatId) => {
     const cleaned = renameDraft.trim()
-    if (cleaned) {
-      onRenameChat?.(chatId, cleaned.slice(0, 80))
-    }
+    if (cleaned) onRenameChat?.(chatId, cleaned.slice(0, 80))
     cancelRename()
   }
 
@@ -131,7 +149,7 @@ export default function ChatSidebar({
       return (
         <li
           key={chat.id}
-          className="rounded-xl border border-white/25 bg-[#141414] p-2"
+          className="rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1.5"
         >
           <form
             onSubmit={(e) => {
@@ -150,12 +168,12 @@ export default function ChatSidebar({
                 if (e.key === 'Escape') cancelRename()
               }}
               aria-label="Rename conversation"
-              className="h-8 min-w-0 flex-1 rounded-lg border border-white/[0.16] bg-black px-2.5 text-xs text-white outline-none focus:border-white/55"
+              className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--border-strong)]"
             />
             <button
               type="submit"
               aria-label="Save title"
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-black transition hover:bg-white/85"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)]"
             >
               <Check className="h-3.5 w-3.5" />
             </button>
@@ -163,7 +181,7 @@ export default function ChatSidebar({
               type="button"
               onClick={cancelRename}
               aria-label="Cancel rename"
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white/60 transition hover:bg-white/[0.1] hover:text-white"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -176,46 +194,26 @@ export default function ChatSidebar({
       <li key={chat.id} className="group relative">
         <button
           type="button"
-          onClick={() => onSelectChat(chat.id)}
-          className={`relative flex w-full flex-col rounded-xl border px-3 py-2.5 text-left transition ${
+          onClick={() => {
+            hapticLight()
+            onSelectChat(chat.id)
+          }}
+          className={`flex w-full flex-col rounded-xl px-3 py-2.5 text-left transition ${
             isActive
-              ? 'border-white/[0.16] bg-[#141414] text-white'
-              : 'border-transparent bg-transparent text-white/65 hover:bg-white/[0.05] hover:text-white'
+              ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+              : 'bg-transparent text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
           }`}
         >
-          {isActive && (
-            <span
-              aria-hidden="true"
-              className="absolute top-2 bottom-2 left-0 w-0.5 rounded-r-full bg-white"
-            />
-          )}
-
-          <div className="flex w-full items-center gap-2.5">
-            <MessageSquare
-              className={`h-3.5 w-3.5 shrink-0 transition ${
-                isActive
-                  ? 'text-white'
-                  : 'text-white/35 group-hover:text-white/65'
-              }`}
-            />
-            <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
-              <p className="truncate text-[13px] font-medium leading-snug">
-                {chat.title || 'New Chat'}
-              </p>
-              <span className="shrink-0 text-[10px] text-white/35">
-                {formatRelativeTime(chat.updatedAt)}
-              </span>
-            </div>
-          </div>
-
+          <span className="truncate text-[13.5px] font-normal leading-snug">
+            {chat.title || 'New Chat'}
+          </span>
           {snippet && (
-            <p className="mt-1 truncate pl-6 text-[11px] text-white/45">
+            <span className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
               {snippet}
-            </p>
+            </span>
           )}
         </button>
 
-        {/* Quick chat management actions (visible on active, hover, or focus) */}
         <div
           className={`mt-0.5 flex items-center justify-end gap-0.5 pr-1 transition ${
             isActive
@@ -231,7 +229,7 @@ export default function ChatSidebar({
             }}
             title="Rename chat"
             aria-label={`Rename conversation ${chat.title || 'New Chat'}`}
-            className="rounded-md p-1.5 text-white/45 transition hover:bg-white/[0.1] hover:text-white"
+            className="rounded-md p-1.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             <Pencil className="h-3 w-3" />
           </button>
@@ -243,7 +241,7 @@ export default function ChatSidebar({
             }}
             title="Export as Markdown"
             aria-label={`Export conversation ${chat.title || 'New Chat'}`}
-            className="rounded-md p-1.5 text-white/45 transition hover:bg-white/[0.1] hover:text-white"
+            className="rounded-md p-1.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             <Download className="h-3 w-3" />
           </button>
@@ -259,7 +257,7 @@ export default function ChatSidebar({
                 ? `Unarchive conversation ${chat.title || 'New Chat'}`
                 : `Archive conversation ${chat.title || 'New Chat'}`
             }
-            className="rounded-md p-1.5 text-white/45 transition hover:bg-white/[0.1] hover:text-white"
+            className="rounded-md p-1.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             {chat.archived ? (
               <ArchiveRestore className="h-3 w-3" />
@@ -276,7 +274,7 @@ export default function ChatSidebar({
             }}
             title={`Delete "${chat.title || 'New Chat'}"`}
             aria-label={`Delete conversation ${chat.title || 'New Chat'}`}
-            className="rounded-md p-1.5 text-white/45 transition hover:bg-white/[0.12] hover:text-white"
+            className="rounded-md p-1.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             <Trash2 className="h-3 w-3" />
           </button>
@@ -285,238 +283,178 @@ export default function ChatSidebar({
     )
   }
 
+  const profileLabel = getProfileLabel(user, nickname)
+  const avatarLetter = profileLabel ? profileLabel[0].toUpperCase() : 'O'
+
   const sidebarContent = (
-    <div className="flex h-full w-72 max-w-full shrink-0 flex-col bg-[#0A0A0A] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
-      {/* Minimal sidebar header */}
-      <div className="flex h-14 shrink-0 items-center justify-between px-4">
-        <div className="flex items-center gap-2.5">
-          <img
-            src="/logo.png"
-            alt="ONE7 AI"
-            className="block h-7 w-7 rounded-lg object-cover ring-1 ring-white/[0.14]"
+    <div className="flex h-full w-72 max-w-full shrink-0 flex-col bg-[var(--bg-sidebar)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-[var(--text-primary)]">
+      {/* ChatGPT-style top Search bar + New Chat compose icon */}
+      <div className="flex shrink-0 items-center gap-2 px-3 pt-3 pb-2">
+        <div className="relative min-w-0 flex-1">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
+            strokeWidth={1.7}
           />
-          <span className="text-sm font-semibold tracking-[0.12em] text-white">
-            ONE7 <span className="text-white/55">AI</span>
-          </span>
-        </div>
-
-        <button
-          type="button"
-          onClick={onCloseMobile}
-          aria-label="Close sidebar"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/60 transition hover:bg-white/[0.08] hover:text-white md:hidden"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-
-      {/* New Chat button */}
-      <div className="shrink-0 px-3 pt-1 pb-2.5">
-        <button
-          type="button"
-          onClick={onNewChat}
-          className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-white px-3 text-xs font-semibold tracking-wide text-black transition hover:bg-white/85 active:scale-[0.98]"
-        >
-          <Plus className="h-4 w-4" />
-          <span>New Chat</span>
-        </button>
-      </div>
-
-      {/* Full-text Search Bar */}
-      <div className="shrink-0 px-3 pb-2.5">
-        <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-white/40" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search chats…"
+            placeholder="Search"
             aria-label="Search conversations and messages"
-            className="h-9 w-full rounded-xl border border-white/[0.12] bg-[#141414] pr-8 pl-8 text-xs text-white placeholder-white/35 outline-none transition focus:border-white/40"
+            className="h-10 w-full rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] pr-8 pl-9 text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none transition focus:border-[var(--border-strong)]"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
               aria-label="Clear chat search"
-              className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1 text-white/45 hover:text-white"
+              className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             >
-              <X className="h-3 w-3" />
+              <X className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            hapticLight()
+            onNewChat()
+          }}
+          title="New Chat"
+          aria-label="Start new chat"
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
+        >
+          <SquarePen className="h-[19px] w-[19px]" strokeWidth={1.7} />
+        </button>
+
+        <button
+          type="button"
+          onClick={onCloseMobile}
+          aria-label="Close sidebar"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:hidden"
+        >
+          <X className="h-4 w-4" />
+        </button>
       </div>
 
-      {/* Collapsible Projects section */}
-      <div className="shrink-0 border-b border-white/[0.08] px-3 pb-2.5">
-        <div className="mb-1.5 flex items-center justify-between px-1">
-          <button
-            type="button"
-            onClick={() => setProjectsExpanded((prev) => !prev)}
-            className="flex items-center gap-1 text-[10px] font-semibold tracking-[0.14em] text-white/45 uppercase transition hover:text-white/80"
-          >
-            {projectsExpanded ? (
-              <ChevronDown className="h-3 w-3" />
-            ) : (
-              <ChevronRight className="h-3 w-3" />
-            )}
-            <span>Projects</span>
-            {projects.length > 0 && (
-              <span className="ml-1 font-mono text-[10px] text-white/35">
-                {projects.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenNewProject}
-            title="New Project"
-            aria-label="Create new project"
-            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-white/55 transition hover:bg-white/[0.08] hover:text-white"
-          >
-            <FolderPlus className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        {projectsExpanded && (
-          <div className="space-y-1">
-            {activeProject && (
-              <button
-                type="button"
-                onClick={() => onSelectProject?.(null)}
-                className="flex w-full items-center justify-between rounded-lg px-2 py-1 text-[11px] text-white/55 transition hover:bg-white/[0.05] hover:text-white"
-              >
-                <span>← All Chats</span>
-              </button>
-            )}
-
-            {projects.length === 0 ? (
-              <button
-                type="button"
-                onClick={onOpenNewProject}
-                className="flex w-full items-center gap-2 rounded-xl border border-dashed border-white/[0.12] px-2.5 py-2 text-[11px] text-white/45 transition hover:border-white/30 hover:text-white/80"
-              >
-                <Plus className="h-3 w-3" />
-                <span>New Project</span>
-              </button>
-            ) : (
-              <ul className="max-h-36 space-y-0.5 overflow-y-auto pr-0.5">
-                {projects.map((proj) => {
-                  const isSelected = proj.id === activeProjectId
-                  const count = conversations.filter((c) => c.projectId === proj.id).length
-                  return (
-                    <li key={proj.id} className="group flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => onSelectProject?.(isSelected ? null : proj.id)}
-                        className={`flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-left text-xs transition ${
-                          isSelected
-                            ? 'border-white/20 bg-[#141414] text-white'
-                            : 'border-transparent text-white/65 hover:bg-white/[0.05] hover:text-white'
-                        }`}
-                      >
-                        <span className="flex min-w-0 items-center gap-2">
-                          <Folder
-                            className={`h-3.5 w-3.5 shrink-0 ${
-                              isSelected ? 'text-white' : 'text-white/45'
-                            }`}
-                          />
-                          <span className="truncate">{proj.name}</span>
-                        </span>
-                        {count > 0 && (
-                          <span className="shrink-0 font-mono text-[10px] text-white/35">
-                            {count}
-                          </span>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onEditProject?.(proj)}
-                        title={`Edit ${proj.name}`}
-                        aria-label={`Edit project ${proj.name}`}
-                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-white/40 transition hover:bg-white/[0.08] hover:text-white"
-                      >
-                        <Pencil className="h-3 w-3" />
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-
-            {activeProject && (
-              <button
-                type="button"
-                onClick={() => onNewChatInProject?.(activeProject.id)}
-                className="mt-1 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-white/[0.16] bg-[#141414] px-2 text-[11px] font-medium text-white transition hover:border-white hover:bg-white hover:text-black"
-              >
-                <Plus className="h-3 w-3" />
-                <span className="truncate">New Chat in {activeProject.name}</span>
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* History label */}
-      <div className="flex items-center justify-between px-4 pt-2.5 pb-2">
-        <div className="flex items-center gap-1.5">
-          <span className="truncate text-[10px] font-semibold tracking-[0.14em] text-white/40 uppercase">
-            {activeProject ? activeProject.name : 'Chats'}
-          </span>
-          {user && isSyncingCloud && (
-            <Loader2 className="h-3 w-3 animate-spin text-white/70" />
-          )}
-        </div>
-        {activeChats.length > 0 && (
-          <span className="font-mono text-[10px] text-white/35">
-            {activeChats.length}
-          </span>
-        )}
-      </div>
-
-      {/* Conversation list */}
+      {/* Scrollable history & Projects shortcut */}
       <nav
         aria-label="Saved conversations"
-        className="flex-1 overflow-y-auto px-2.5 pb-4"
+        className="flex-1 overflow-y-auto px-2.5 pt-1 pb-4"
       >
-        {activeChats.length === 0 && archivedChats.length === 0 ? (
-          <div className="mx-2 mt-4 text-center">
-            <p className="text-xs text-white/45">
-              {lowerQuery ? `No matches for "${searchQuery}"` : 'No conversations yet'}
-            </p>
+        {/* Projects shortcut */}
+        <div className="mb-3 space-y-0.5">
+          <div className="flex items-center justify-between gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                hapticLight()
+                onOpenProjectsView?.()
+              }}
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13.5px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
+            >
+              <Folder className="h-4 w-4 shrink-0 text-[var(--text-muted)]" strokeWidth={1.7} />
+              <span className="truncate">Projects</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenNewProject}
+              title="New Project"
+              aria-label="Create new project"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            >
+              <FolderPlus className="h-4 w-4" strokeWidth={1.6} />
+            </button>
+          </div>
+
+          {projects.slice(0, 4).map((proj) => {
+            const isSelected = proj.id === activeProjectId
+            return (
+              <div key={proj.id} className="flex items-center gap-0.5 pl-4">
+                <button
+                  type="button"
+                  onClick={() => onSelectProject?.(isSelected ? null : proj.id)}
+                  className={`flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
+                    isSelected
+                      ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-60" />
+                  <span className="truncate">{proj.name}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onEditProject?.(proj)}
+                  aria-label={`Edit ${proj.name}`}
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                >
+                  <Pencil className="h-3 w-3" />
+                </button>
+              </div>
+            )
+          })}
+
+          {activeProject && (
+            <button
+              type="button"
+              onClick={() => onSelectProject?.(null)}
+              className="ml-3 rounded-lg px-2.5 py-1 text-[11px] text-[var(--text-muted)] transition hover:text-[var(--text-primary)]"
+            >
+              ← Show all chats
+            </button>
+          )}
+        </div>
+
+        {/* Cloud sync spinner row */}
+        {user && isSyncingCloud && (
+          <div className="mb-2 flex items-center gap-2 px-3 text-[11px] text-[var(--text-muted)]">
+            <Loader2 className="h-3 w-3 animate-spin" />
+            <span>Syncing chats…</span>
+          </div>
+        )}
+
+        {/* Chronological date-grouped history */}
+        {activeCount === 0 && archivedChats.length === 0 ? (
+          <div className="px-3 py-6 text-center text-xs text-[var(--text-muted)]">
+            {lowerQuery ? `No matches for "${searchQuery}"` : 'No conversations yet'}
           </div>
         ) : (
           <>
-            {activeChats.length > 0 && (
-              <ul className="space-y-1">
-                {activeChats.map(renderChatRow)}
-              </ul>
-            )}
+            {groupedActive.map((group) => (
+              <div key={group.label} className="mb-4 last:mb-0">
+                <p className="px-3 pb-1 text-[11px] font-medium text-[var(--text-muted)]">
+                  {group.label}
+                </p>
+                <ul className="space-y-0.5">
+                  {group.items.map(renderChatRow)}
+                </ul>
+              </div>
+            ))}
 
             {/* Collapsible Archived section */}
             {archivedChats.length > 0 && (
-              <div className="mt-4 border-t border-white/[0.08] pt-3">
+              <div className="mt-4 border-t border-[var(--border-hairline)] pt-3">
                 <button
                   type="button"
                   onClick={() => setArchivedExpanded((prev) => !prev)}
-                  className="mb-1.5 flex w-full items-center justify-between rounded-lg px-2 py-1 text-[10px] font-semibold tracking-[0.14em] text-white/45 uppercase transition hover:bg-white/[0.04] hover:text-white/75"
+                  className="mb-1 flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-[11px] font-medium text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                 >
                   <span className="flex items-center gap-1.5">
                     {archivedExpanded || lowerQuery ? (
-                      <ChevronDown className="h-3 w-3" />
+                      <ChevronDown className="h-3.5 w-3.5" />
                     ) : (
-                      <ChevronRight className="h-3 w-3" />
+                      <ChevronRight className="h-3.5 w-3.5" />
                     )}
                     <span>Archived</span>
                   </span>
-                  <span className="font-mono text-[10px] text-white/35">
+                  <span className="font-mono text-[10px] opacity-70">
                     {archivedChats.length}
                   </span>
                 </button>
                 {(archivedExpanded || Boolean(lowerQuery)) && (
-                  <ul className="space-y-1">
+                  <ul className="space-y-0.5">
                     {archivedChats.map(renderChatRow)}
                   </ul>
                 )}
@@ -526,48 +464,60 @@ export default function ChatSidebar({
         )}
       </nav>
 
-      {/* Account / Sync footer */}
-      <div className="shrink-0 border-t border-white/[0.1] p-3">
+      {/* Pinned bottom Profile / Settings row */}
+      <div className="shrink-0 border-t border-[var(--border-hairline)] p-2.5">
         {user ? (
-          <div className="flex items-center justify-between gap-2 rounded-xl bg-[#141414] px-2.5 py-2">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-black">
-                <Cloud className="h-3.5 w-3.5" />
-              </div>
-              <div className="min-w-0">
-                <p
-                  title={user.email}
-                  className="truncate text-[11px] font-medium text-white"
-                >
-                  {user.email}
-                </p>
-                <p className="text-[10px] text-white/55">Synced</p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={onSignOut}
-              title="Sign out"
-              aria-label="Sign out"
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white/55 transition hover:bg-white/[0.1] hover:text-white"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        ) : isSupabaseConfigured ? (
           <button
             type="button"
-            onClick={onOpenAuth}
-            className="flex h-9 w-full items-center justify-center gap-2 rounded-xl border border-white/[0.14] bg-[#141414] px-3 text-xs font-medium text-white transition hover:border-white/35 hover:bg-white/[0.1] active:scale-[0.98]"
+            onClick={() => {
+              hapticLight()
+              onCloseMobile?.()
+              onOpenSettings?.()
+            }}
+            className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition hover:bg-[var(--bg-hover)]"
           >
-            <LogIn className="h-3.5 w-3.5 text-white" />
-            <span>Sign in to sync</span>
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-pill-bg)] text-xs font-semibold text-[var(--accent-pill-fg)]">
+              {avatarLetter}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium text-[var(--text-primary)]">
+                {profileLabel}
+              </p>
+              <p className="truncate text-[11px] text-[var(--text-muted)]">
+                {user.email}
+              </p>
+            </div>
+            <Settings className="h-4 w-4 shrink-0 text-[var(--text-muted)]" strokeWidth={1.6} />
           </button>
         ) : (
-          <div className="flex items-center gap-2 px-1.5 text-[11px] text-white/45">
-            <CloudOff className="h-3.5 w-3.5 shrink-0 text-white/35" />
-            <span>Saved locally</span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                hapticLight()
+                onCloseMobile?.()
+                onOpenSettings?.()
+              }}
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition hover:bg-[var(--bg-hover)]"
+            >
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-semibold text-[var(--text-primary)]">
+                {nickname ? avatarLetter : <MessageSquare className="h-3.5 w-3.5" />}
+              </div>
+              <span className="truncate text-sm font-medium text-[var(--text-primary)]">
+                {profileLabel}
+              </span>
+            </button>
+            {isSupabaseConfigured && (
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                title="Sign in"
+                aria-label="Sign in to sync"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
+              >
+                <LogIn className="h-4 w-4" strokeWidth={1.7} />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -579,7 +529,7 @@ export default function ChatSidebar({
       {/* Desktop collapsible sidebar */}
       <aside
         aria-hidden={!desktopOpen}
-        className={`relative z-20 hidden h-full shrink-0 overflow-hidden border-white/[0.12] transition-[width] duration-250 ease-out md:block ${
+        className={`relative z-20 hidden h-full shrink-0 overflow-hidden border-[var(--border-hairline)] transition-[width] duration-200 ease-out md:block ${
           desktopOpen ? 'w-72 border-r' : 'w-0 border-r-0'
         }`}
       >
@@ -597,13 +547,13 @@ export default function ChatSidebar({
       >
         <div
           onClick={onCloseMobile}
-          className={`fixed inset-0 bg-black/80 backdrop-blur-xs transition-opacity duration-200 ${
+          className={`fixed inset-0 bg-[var(--bg-backdrop)] transition-opacity duration-200 ${
             mobileOpen ? 'opacity-100' : 'opacity-0'
           }`}
         />
 
         <aside
-          className={`fixed inset-y-0 left-0 z-50 h-full w-72 max-w-[85vw] border-r border-white/[0.14] shadow-[16px_0_48px_-12px_rgba(0,0,0,0.9)] transition-transform duration-250 ease-out ${
+          className={`fixed inset-y-0 left-0 z-50 h-full w-72 max-w-[85vw] border-r border-[var(--border-hairline)] transition-transform duration-200 ease-out ${
             mobileOpen ? 'translate-x-0' : '-translate-x-full'
           }`}
         >
