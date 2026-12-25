@@ -12,6 +12,7 @@ import {
   VISION_FIRST_TOKEN_TIMEOUT_MS,
 } from "../config/models.js";
 import { manageConversationContext } from "../services/contextManager.js";
+import { runDeepResearch } from "../services/deepResearch.js";
 import {
   mergeConsecutiveSameRoleMessages,
   sanitizeNickname,
@@ -19,6 +20,7 @@ import {
 } from "../services/docSlicer.js";
 import { formatIstDateTime } from "../services/languageMirror.js";
 import { buildPersonalizationContext } from "../services/memoryPrompt.js";
+import { orchestrateRequest } from "../services/orchestrator.js";
 import {
   buildAttemptSequence,
   classifyError,
@@ -141,6 +143,8 @@ router.post("/chat", async (req, res) => {
     documentContext,
     conversationSummary,
     webSearch,
+    mode: requestedMode,
+    dataAnalysisSummary,
     memories,
     projectContext,
     stylePrefs,
@@ -240,8 +244,21 @@ router.post("/chat", async (req, res) => {
     });
   }
 
+  const hasDataStats = Boolean(
+    dataAnalysisSummary && typeof dataAnalysisSummary === "object"
+  );
   const lastUserQuery =
     [...rawRecent].reverse().find((m) => m.role === "user")?.content || "";
+  const orchestration = orchestrateRequest({
+    message: lastUserQuery,
+    history: rawRecent,
+    requestedMode,
+    webSearch,
+    hasImages,
+    hasDataStats,
+    stylePrefs,
+  });
+  const effectiveMode = orchestration.mode;
   const { style: conversationStyle, analysis: languageAnalysis } =
     resolveConversationStyle({
       latestMessage: lastUserQuery,
@@ -308,51 +325,116 @@ router.post("/chat", async (req, res) => {
   openSseStream();
 
   let webSearchBlock = "";
-  if (webSearch === true && typeof lastUserQuery === "string" && lastUserQuery.trim()) {
+  const emitSseEvent = (payload) => {
+    if (controller.signal.aborted || res.writableEnded) return;
+    openSseStream();
+    try {
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    } catch {
+      // Ignore write errors on closing stream
+    }
+  };
+
+  if (
+    effectiveMode === "deep_research" &&
+    typeof lastUserQuery === "string" &&
+    lastUserQuery.trim()
+  ) {
+    const cleanTopic = lastUserQuery.replace(/\s+/g, " ").trim().slice(0, 260);
+    const groqClient = getGroqClient();
+    const openrouterClient = getClientForProvider("openrouter");
+    const plannerClient = groqClient || openrouterClient;
+    const plannerModel = groqClient
+      ? GROQ_QWEN_MODEL.slice("groq:".length)
+      : DEFAULT_OPENROUTER_MODEL;
+
+    const plannerFn = plannerClient
+      ? async (topic) => {
+          const pAbort = new AbortController();
+          const pTimer = setTimeout(() => pAbort.abort(), 5000);
+          try {
+            const pBody = {
+              model: plannerModel,
+              temperature: 0.2,
+              max_tokens: 180,
+              messages: [
+                {
+                  role: "system",
+                  content:
+                    'Return ONLY a JSON array of exactly 3 focused, non-overlapping web search queries covering different angles of the topic. No prose, no markdown fences.',
+                },
+                { role: "user", content: topic },
+              ],
+            };
+            if (groqClient) pBody.reasoning_effort = "none";
+            const completion = await plannerClient.chat.completions.create(pBody, {
+              signal: pAbort.signal,
+            });
+            return completion?.choices?.[0]?.message?.content || "";
+          } finally {
+            clearTimeout(pTimer);
+          }
+        }
+      : null;
+
+    try {
+      const research = await runDeepResearch(cleanTopic, {
+        emit: emitSseEvent,
+        plannerFn,
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted || res.writableEnded) return;
+      if (research.sources.length > 0) {
+        webSearchBlock = formatSourcesForPrompt(research.sources);
+      }
+    } catch {
+      emitSseEvent({ type: "tool.completed", tool: "deep_research" });
+    }
+  } else if (
+    (webSearch === true || orchestration.autoWebSearch) &&
+    typeof lastUserQuery === "string" &&
+    lastUserQuery.trim()
+  ) {
     openSseStream();
     const cleanQuery = lastUserQuery.replace(/\s+/g, " ").trim().slice(0, 260);
-    res.write(
-      `data: ${JSON.stringify({
-        type: "tool.started",
-        tool: "web_search",
-        query: cleanQuery,
-      })}\n\n`
-    );
+    emitSseEvent({
+      type: "tool.started",
+      tool: "web_search",
+      query: cleanQuery,
+    });
     try {
       const searchResult = await runWebSearch(cleanQuery, { maxResults: 5 });
       if (controller.signal.aborted || res.writableEnded) {
         return;
       }
       if (searchResult.sources.length > 0) {
-        res.write(
-          `data: ${JSON.stringify({
-            type: "citations",
-            sources: searchResult.sources,
-          })}\n\n`
-        );
+        emitSseEvent({
+          type: "citations",
+          sources: searchResult.sources,
+        });
         webSearchBlock = formatSourcesForPrompt(searchResult.sources);
       }
-      res.write(
-        `data: ${JSON.stringify({
-          type: "tool.completed",
-          tool: "web_search",
-          provider: searchResult.provider,
-        })}\n\n`
-      );
+      emitSseEvent({
+        type: "tool.completed",
+        tool: "web_search",
+        provider: searchResult.provider,
+      });
     } catch {
-      if (!controller.signal.aborted && !res.writableEnded) {
-        res.write(
-          `data: ${JSON.stringify({
-            type: "tool.completed",
-            tool: "web_search",
-            provider: "fallback",
-          })}\n\n`
-        );
-      }
+      emitSseEvent({
+        type: "tool.completed",
+        tool: "web_search",
+        provider: "fallback",
+      });
     }
   }
 
-  const webSearchInstruction = webSearchBlock ? `\n\n${webSearchBlock}` : "";
+  const dataStatsBlock = hasDataStats
+    ? `Verified client-side dataAnalysisSummary (use ONLY these exact computed numbers):\n${JSON.stringify(dataAnalysisSummary).slice(0, 8000)}`
+    : "";
+  const extraDirectives = [
+    ...orchestration.systemDirectives,
+    ...(dataStatsBlock ? [dataStatsBlock] : []),
+  ];
 
   const buildUpstreamMessages = (maxDocCharsBudget) => {
     const projectDocBudget = hasProjectFiles
@@ -376,6 +458,7 @@ router.post("/chat", async (req, res) => {
       personalizationBlock: personalization.systemBlock,
       webSearchBlock,
       summaryBlock: rollingSummary,
+      extraDirectives,
     });
 
     const usedProjectChars = personalization.projectDocs.reduce(

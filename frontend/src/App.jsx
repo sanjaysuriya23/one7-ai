@@ -11,6 +11,7 @@ import {
   Check,
   ChevronLeft,
   CircleDashed,
+  Clock,
   Code2,
   Copy,
   Download,
@@ -19,10 +20,12 @@ import {
   Folder,
   Globe,
   Image as ImageIcon,
+  Layers,
   Lightbulb,
   Loader2,
   Menu,
   Mic,
+  Microscope,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -48,8 +51,25 @@ import MarkdownMessage from './components/MarkdownMessage'
 import ModelPicker from './components/ModelPicker'
 import MoreView from './components/MoreView'
 import ProjectsView from './components/ProjectsView'
+import ScheduledView from './components/ScheduledView'
 import SearchView from './components/SearchView'
 import SettingsModal from './components/SettingsModal'
+import SpaceView from './components/SpaceView'
+import { analyzeDataFile } from './features/analysis/dataAnalyzer'
+import {
+  deleteSpaceArtifact,
+  listSpaceArtifacts,
+  saveSpaceArtifact,
+} from './features/space/spaceStore'
+import {
+  attachNotificationTapListener,
+  cancelTaskNotification,
+  findDueScheduledPrompts,
+  getTodayKey,
+  loadScheduledPrompts,
+  saveScheduledPrompts,
+  scheduleTaskNotification,
+} from './services/scheduler'
 import ProjectModal from './features/projects/ProjectModal'
 import {
   deleteCloudProject,
@@ -187,7 +207,7 @@ async function compressImageIfNeeded(file) {
   })
 }
 
-const APP_BUILD = '2026.12.25-r6'
+const APP_BUILD = '2026.12.25-r7'
 const THEME_STORAGE_KEY = 'one7_ai_theme_v1'
 const PINNED_TOOLS_STORAGE_KEY = 'one7_ai_pinned_tools_v1'
 const STYLE_PREFS_STORAGE_KEY = 'one7_ai_style_prefs_v1'
@@ -487,10 +507,16 @@ const ChatMessageRow = memo(function ChatMessageRow({
   return (
     <div className="group flex w-full flex-col items-start animate-fade-up">
       <div className="w-full min-w-0 max-w-3xl">
-        {msg.searchingWeb && (
+        {(msg.searchingWeb || msg.researchStep) && (
           <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1 text-[11px] font-medium text-[var(--text-muted)] animate-pulse">
-            <Globe className="h-3 w-3 shrink-0" />
-            <span>Searching the web…</span>
+            {msg.researchStep ? (
+              <Microscope className="h-3 w-3 shrink-0" />
+            ) : (
+              <Globe className="h-3 w-3 shrink-0" />
+            )}
+            <span className="truncate max-w-[260px]">
+              {msg.researchStep || 'Searching the web…'}
+            </span>
           </div>
         )}
 
@@ -840,6 +866,12 @@ export default function App() {
   const [memoryNotice, setMemoryNotice] = useState('')
   const [webSearchEnabled, setWebSearchEnabled] = useState(false)
   const [imageGenMode, setImageGenMode] = useState(false)
+  const [chatMode, setChatMode] = useState('chat') // 'chat' | 'deep_research' | 'study' | 'space'
+  const [spaceArtifacts, setSpaceArtifacts] = useState([])
+  const [scheduledTasks, setScheduledTasks] = useState(() => loadScheduledPrompts())
+  const [duePromptBanner, setDuePromptBanner] = useState(
+    () => findDueScheduledPrompts(loadScheduledPrompts())[0] || null,
+  )
   const [temporaryChat, setTemporaryChat] = useState(false)
   const [canvasPreview, setCanvasPreview] = useState({ open: false, language: 'html', code: '' })
   const [dismissedMemoryIds, setDismissedMemoryIds] = useState(() => new Set())
@@ -1880,6 +1912,32 @@ export default function App() {
     }
   }, [stylePrefs])
 
+  // Load saved Space artifacts from IndexedDB
+  useEffect(() => {
+    let active = true
+    listSpaceArtifacts().then((items) => {
+      if (active) setSpaceArtifacts(items)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  // Persist scheduled prompts & surface any due reminder on app open
+  useEffect(() => {
+    saveScheduledPrompts(scheduledTasks)
+  }, [scheduledTasks])
+
+  useEffect(() => {
+    return attachNotificationTapListener((tapped) => {
+      if (!tapped?.prompt) return
+      setDuePromptBanner(null)
+      setActiveChatId(null)
+      setActiveView('home')
+      setTimeout(() => sendMessageRef.current?.(tapped.prompt), 120)
+    })
+  }, [])
+
   // Detect mobile keyboard open via visualViewport shrink so BottomNav auto-hides cleanly
   useEffect(() => {
     if (typeof window === 'undefined' || !window.visualViewport) return
@@ -2089,6 +2147,7 @@ export default function App() {
     setActiveView('home')
     setChatMenuOpen(false)
     setImageGenMode(false)
+    setChatMode('chat')
     setInput('')
     setMobileSidebarOpen(false)
     shouldAutoScrollRef.current = true
@@ -2133,9 +2192,35 @@ export default function App() {
         case 'projects':
           setActiveView('projects')
           break
+        case 'space':
+          setActiveView('space')
+          break
+        case 'deep_research':
+          clearTemporaryIfAny()
+          setActiveChatId(null)
+          setImageGenMode(false)
+          setWebSearchEnabled(false)
+          setChatMode('deep_research')
+          setActiveView('home')
+          setTimeout(() => textareaRef.current?.focus(), 60)
+          break
+        case 'study':
+          clearTemporaryIfAny()
+          setActiveChatId(null)
+          setImageGenMode(false)
+          setWebSearchEnabled(false)
+          setChatMode('study')
+          setActiveView('home')
+          setTimeout(() => textareaRef.current?.focus(), 60)
+          break
+        case 'scheduled':
+          setActiveView('scheduled')
+          break
         case 'images':
           clearTemporaryIfAny()
           setActiveChatId(null)
+          setChatMode('chat')
+          setWebSearchEnabled(false)
           setImageGenMode(true)
           setActiveView('home')
           setTimeout(() => textareaRef.current?.focus(), 60)
@@ -2498,6 +2583,18 @@ export default function App() {
         )
       }
 
+      // Deterministic client-side stats for CSV/TSV/JSON files (never executes code on backend)
+      let dataAnalysisSummary = null
+      const lowerName = String(rawFile.name || '').toLowerCase()
+      if (lowerName.endsWith('.csv') || lowerName.endsWith('.tsv') || lowerName.endsWith('.json')) {
+        try {
+          const rawText = await rawFile.text()
+          dataAnalysisSummary = analyzeDataFile(rawText, rawFile.name)
+        } catch {
+          dataAnalysisSummary = null
+        }
+      }
+
       const item = {
         id: createId(),
         type: data.type,
@@ -2508,6 +2605,7 @@ export default function App() {
         text: data.text,
         charCount: data.charCount,
         truncated: Boolean(data.truncated),
+        ...(dataAnalysisSummary ? { dataAnalysisSummary } : {}),
       }
       setAttachments((prev) => [...prev, item])
     } catch (err) {
@@ -2606,6 +2704,73 @@ export default function App() {
   const handlePreviewCode = useCallback((language, code) => {
     hapticLight()
     setCanvasPreview({ open: true, language, code })
+  }, [])
+
+  const handleSaveToSpace = useCallback(async ({ language, code }) => {
+    const saved = await saveSpaceArtifact({ html: code, language })
+    setSpaceArtifacts((prev) => [saved, ...prev.filter((i) => i.id !== saved.id)])
+    return saved
+  }, [])
+
+  const handleDeleteSpaceArtifact = useCallback(async (id) => {
+    await deleteSpaceArtifact(id)
+    setSpaceArtifacts((prev) => prev.filter((item) => item.id !== id))
+  }, [])
+
+  const handleAddScheduledTask = useCallback(async ({ time, repeat, prompt, title }) => {
+    const task = {
+      id: createId(),
+      notifId: Math.floor(Math.random() * 1000000),
+      title: title || prompt.slice(0, 60),
+      prompt,
+      time,
+      repeat,
+      enabled: true,
+      lastRunDate: '',
+    }
+    setScheduledTasks((prev) => [task, ...prev])
+    await scheduleTaskNotification(task)
+  }, [])
+
+  const handleToggleScheduledTask = useCallback(
+    async (taskId) => {
+      const target = scheduledTasks.find((t) => t.id === taskId)
+      if (!target) return
+      const next = { ...target, enabled: !target.enabled }
+      setScheduledTasks((prev) => prev.map((t) => (t.id === taskId ? next : t)))
+      if (next.enabled) await scheduleTaskNotification(next)
+      else await cancelTaskNotification(next)
+    },
+    [scheduledTasks],
+  )
+
+  const handleDeleteScheduledTask = useCallback(
+    async (taskId) => {
+      const target = scheduledTasks.find((t) => t.id === taskId)
+      setScheduledTasks((prev) => prev.filter((t) => t.id !== taskId))
+      if (target) await cancelTaskNotification(target)
+    },
+    [scheduledTasks],
+  )
+
+  const handleRunScheduledTask = useCallback((task) => {
+    if (!task?.prompt) return
+    const today = getTodayKey()
+    setScheduledTasks((prev) =>
+      prev.map((t) =>
+        t.id === task.id
+          ? {
+              ...t,
+              lastRunDate: today,
+              enabled: t.repeat === 'once' ? false : t.enabled,
+            }
+          : t,
+      ),
+    )
+    setDuePromptBanner(null)
+    setActiveChatId(null)
+    setActiveView('home')
+    setTimeout(() => sendMessageRef.current?.(task.prompt), 80)
   }, [])
 
   const generateImageMessage = useCallback(
@@ -3019,6 +3184,9 @@ export default function App() {
               .map((m) => ({ content: m.content, enabled: true }))
           : []
 
+      const attachedDataSummary =
+        activeAttachments.find((att) => att?.dataAnalysisSummary)?.dataAnalysisSummary || null
+
       try {
         const response = await fetch(`${API_BASE}/api/chat`, {
           method: 'POST',
@@ -3026,10 +3194,12 @@ export default function App() {
           body: JSON.stringify({
             messages: historyPayload,
             model,
+            mode: chatMode,
             systemPrompt: settings.systemPrompt.trim() || DEFAULT_SYSTEM_PROMPT,
             temperature: settings.temperature,
             nickname: sanitizeNickname(nickname),
             stylePrefs,
+            ...(attachedDataSummary ? { dataAnalysisSummary: attachedDataSummary } : {}),
             ...(webSearchEnabled ? { webSearch: true } : {}),
             ...(activeMemoriesPayload.length > 0 ? { memories: activeMemoriesPayload } : {}),
             ...(projectContextPayload ? { projectContext: projectContextPayload } : {}),
@@ -3195,6 +3365,30 @@ export default function App() {
               modelUsed = parsed.meta.modelUsed
             }
 
+            if (parsed?.type === 'tool.started' && parsed?.tool === 'deep_research') {
+              updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
+                ...msg,
+                researchStep: parsed.step || 'Planning research…',
+              }))
+              return
+            }
+
+            if (parsed?.type === 'tool.progress' && parsed?.tool === 'deep_research') {
+              updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
+                ...msg,
+                researchStep: parsed.step || 'Searching…',
+              }))
+              return
+            }
+
+            if (parsed?.type === 'tool.completed' && parsed?.tool === 'deep_research') {
+              updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
+                ...msg,
+                researchStep: '',
+              }))
+              return
+            }
+
             if (parsed?.type === 'tool.started' && parsed?.tool === 'web_search') {
               updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
                 ...msg,
@@ -3316,6 +3510,7 @@ export default function App() {
             ...msg,
             streaming: false,
             searchingWeb: false,
+            researchStep: '',
             wakingUp: false,
             content: accumulated,
           }))
@@ -3484,6 +3679,7 @@ export default function App() {
       activeChatId,
       activeProjectId,
       attachments,
+      chatMode,
       clearAutoListenTimer,
       conversations,
       generateImageMessage,
@@ -3831,40 +4027,39 @@ export default function App() {
         </div>
       )}
 
-      {/* Floating rounded pill Message Composer */}
+      {/* Floating rounded pill Message Composer — at most ONE active mode pill at a time */}
       <div className="relative flex flex-col rounded-[26px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1.5 transition focus-within:border-[var(--border-strong)]">
-        {(webSearchEnabled || imageGenMode) && (
-          <div className="mb-1 flex flex-wrap items-center gap-1.5 px-1.5 pt-0.5">
-            {imageGenMode && (
+        {(() => {
+          const activePill = imageGenMode
+            ? { label: 'Image', Icon: Sparkles, clear: () => setImageGenMode(false) }
+            : chatMode === 'deep_research'
+              ? { label: 'Deep Research', Icon: Microscope, clear: () => setChatMode('chat') }
+              : chatMode === 'study'
+                ? { label: 'Study', Icon: BookOpen, clear: () => setChatMode('chat') }
+                : chatMode === 'space'
+                  ? { label: 'Space', Icon: Layers, clear: () => setChatMode('chat') }
+                  : webSearchEnabled
+                    ? { label: 'Web', Icon: Globe, clear: () => setWebSearchEnabled(false) }
+                    : null
+          if (!activePill) return null
+          const PillIcon = activePill.Icon
+          return (
+            <div className="mb-1 flex items-center px-1.5 pt-0.5">
               <button
                 type="button"
                 onClick={() => {
                   hapticLight()
-                  setImageGenMode(false)
+                  activePill.clear()
                 }}
                 className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-pill-bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent-pill-fg)] transition hover:opacity-90"
               >
-                <Sparkles className="h-3 w-3" />
-                <span>Image</span>
+                <PillIcon className="h-3 w-3" />
+                <span>{activePill.label}</span>
                 <X className="h-3 w-3 opacity-75" />
               </button>
-            )}
-            {webSearchEnabled && (
-              <button
-                type="button"
-                onClick={() => {
-                  hapticLight()
-                  setWebSearchEnabled(false)
-                }}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-pill-bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent-pill-fg)] transition hover:opacity-90"
-              >
-                <Globe className="h-3 w-3" />
-                <span>Web</span>
-                <X className="h-3 w-3 opacity-75" />
-              </button>
-            )}
-          </div>
-        )}
+            </div>
+          )
+        })()}
 
         <div className="flex items-end gap-1.5">
           {/* Left circular + button opening Attachment Bottom Sheet */}
@@ -4034,6 +4229,37 @@ export default function App() {
             onOpenTool={handleOpenTool}
             onOpenSearch={() => setActiveView('search')}
           />
+        ) : activeView === 'space' ? (
+          <SpaceView
+            artifacts={spaceArtifacts}
+            onBack={() => setActiveView('home')}
+            onOpenArtifact={(item) =>
+              setCanvasPreview({
+                open: true,
+                language: item.language || 'html',
+                code: item.html || '',
+              })
+            }
+            onDeleteArtifact={handleDeleteSpaceArtifact}
+            onCreateNewSpace={() => {
+              clearTemporaryIfAny()
+              setActiveChatId(null)
+              setImageGenMode(false)
+              setWebSearchEnabled(false)
+              setChatMode('space')
+              setActiveView('home')
+              setTimeout(() => textareaRef.current?.focus(), 60)
+            }}
+          />
+        ) : activeView === 'scheduled' ? (
+          <ScheduledView
+            tasks={scheduledTasks}
+            onBack={() => setActiveView('home')}
+            onAddTask={handleAddScheduledTask}
+            onToggleTask={handleToggleScheduledTask}
+            onRunNow={handleRunScheduledTask}
+            onDeleteTask={handleDeleteScheduledTask}
+          />
         ) : activeView === 'projects' ? (
           <ProjectsView
             projects={projects}
@@ -4120,6 +4346,31 @@ export default function App() {
 
             <main className="flex min-h-0 flex-1 flex-col justify-center overflow-y-auto px-5 pb-4">
               <div className="mx-auto w-full max-w-md text-center animate-fade-up">
+                {duePromptBanner && (
+                  <div className="mb-4 flex items-center justify-between gap-2 rounded-2xl bg-[var(--bg-surface)] px-3.5 py-2.5 text-left text-xs text-[var(--text-primary)]">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <Clock className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                      <span className="truncate">{duePromptBanner.title}</span>
+                    </span>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleRunScheduledTask(duePromptBanner)}
+                        className="rounded-full bg-[var(--accent-pill-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-pill-fg)]"
+                      >
+                        Run
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDuePromptBanner(null)}
+                        aria-label="Dismiss reminder"
+                        className="rounded-full p-1 text-[var(--text-muted)]"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                )}
                 {temporaryChat && (
                   <p className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-3 py-1 text-[11px] font-medium text-[var(--text-muted)]">
                     <CircleDashed className="h-3 w-3" />
@@ -4439,21 +4690,36 @@ export default function App() {
       {/* Portaled ChatGPT-style Attachment Bottom Sheet */}
       <AttachmentSheet
         isOpen={attachmentSheetOpen}
+        activeMode={chatMode}
         webSearchEnabled={webSearchEnabled}
         imageGenMode={imageGenMode}
         onClose={() => setAttachmentSheetOpen(false)}
         onPickCamera={() => cameraInputRef.current?.click()}
         onPickPhotos={() => photoInputRef.current?.click()}
         onPickFiles={handleOpenFilePicker}
-        onToggleWebSearch={() => setWebSearchEnabled((prev) => !prev)}
-        onToggleImageGen={() => setImageGenMode((prev) => !prev)}
+        onToggleWebSearch={() => {
+          setChatMode('chat')
+          setImageGenMode(false)
+          setWebSearchEnabled((prev) => !prev)
+        }}
+        onSelectMode={(nextMode) => {
+          setImageGenMode(false)
+          setWebSearchEnabled(false)
+          setChatMode(nextMode)
+        }}
+        onToggleImageGen={() => {
+          setChatMode('chat')
+          setWebSearchEnabled(false)
+          setImageGenMode((prev) => !prev)
+        }}
       />
 
-      {/* Sandboxed Live HTML / SVG Canvas Preview */}
+      {/* Sandboxed Live HTML / SVG Canvas Preview with Save to Space */}
       <CanvasPreviewModal
         isOpen={canvasPreview.open}
         language={canvasPreview.language}
         code={canvasPreview.code}
+        onSaveToSpace={handleSaveToSpace}
         onClose={() => setCanvasPreview((prev) => ({ ...prev, open: false }))}
       />
 

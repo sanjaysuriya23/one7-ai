@@ -1,11 +1,12 @@
 import {
   AudioLines,
   Bookmark,
-  Cpu,
-  FileText,
+  BookOpen,
+  Clock,
   Folder,
-  Globe,
   Image as ImageIcon,
+  Layers,
+  Microscope,
   Pin,
   Search,
   Settings,
@@ -14,12 +15,13 @@ import { hapticLight } from '../services/nativeBridge'
 
 const TOOLS = [
   { id: 'projects', label: 'Projects', subtitle: 'Instructions & files', Icon: Folder },
+  { id: 'space', label: 'Space', subtitle: 'Saved HTML & charts', Icon: Layers },
+  { id: 'deep_research', label: 'Deep Research', subtitle: 'Multi-source reports', Icon: Microscope },
+  { id: 'study', label: 'Study Mode', subtitle: 'Socratic tutor & quiz', Icon: BookOpen },
   { id: 'images', label: 'Images', subtitle: 'Create AI images', Icon: ImageIcon },
+  { id: 'scheduled', label: 'Scheduled', subtitle: 'Daily prompt reminders', Icon: Clock },
   { id: 'memory', label: 'Memory', subtitle: 'Saved facts', Icon: Bookmark },
-  { id: 'web', label: 'Web Search', subtitle: 'Live sources', Icon: Globe },
   { id: 'voice', label: 'Voice Mode', subtitle: 'Hands-free chat', Icon: AudioLines },
-  { id: 'documents', label: 'Documents', subtitle: 'PDF, DOCX & code', Icon: FileText },
-  { id: 'models', label: 'Models', subtitle: 'Pick a model', Icon: Cpu },
   { id: 'search', label: 'Search', subtitle: 'Find chats', Icon: Search },
   { id: 'settings', label: 'Settings', subtitle: 'App preferences', Icon: Settings },
 ]
@@ -32,7 +34,6 @@ export default function MoreView({
 }) {
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* Header */}
       <header className="shrink-0 px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-4">
         <div className="mx-auto flex w-full max-w-2xl items-baseline justify-between">
           <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
@@ -46,7 +47,6 @@ export default function MoreView({
         </div>
       </header>
 
-      {/* Scrollable 2-column flat neutral cards */}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-5">
         <div className="mx-auto grid w-full max-w-2xl grid-cols-2 gap-3">
           {TOOLS.map((tool) => {
@@ -107,7 +107,6 @@ export default function MoreView({
         </div>
       </div>
 
-      {/* Clean Search Bar above Bottom Nav */}
       <div className="shrink-0 px-4 pt-1 pb-3">
         <button
           type="button"

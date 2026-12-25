@@ -83,11 +83,19 @@ export function buildReplySystemPrompt({
   personalizationBlock = "",
   webSearchBlock = "",
   summaryBlock = "",
+  extraDirectives = [],
 } = {}) {
   const sections = [];
   if (istDateTime) sections.push(`Current date and time: ${istDateTime}`);
   sections.push(buildLanguageInstruction(style));
   sections.push(buildProportionalityInstruction(style, analysis));
+  if (Array.isArray(extraDirectives)) {
+    for (const dir of extraDirectives) {
+      if (dir && typeof dir === "string" && dir.trim()) {
+        sections.push(dir.trim());
+      }
+    }
+  }
   sections.push(NO_TOOL_CALL_INSTRUCTION);
 
   if (nickname) {

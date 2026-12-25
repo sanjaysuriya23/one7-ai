@@ -1,13 +1,17 @@
 import {
   AudioLines,
   Bookmark,
+  BookOpen,
+  Clock,
   Cpu,
   FileText,
   Folder,
   Globe,
   Home,
   Image as ImageIcon,
+  Layers,
   LayoutGrid,
+  Microscope,
   Search,
   Settings,
 } from 'lucide-react'
@@ -15,7 +19,11 @@ import { hapticLight } from '../services/nativeBridge'
 
 const TOOL_TAB_META = {
   projects: { label: 'Projects', Icon: Folder },
+  space: { label: 'Space', Icon: Layers },
+  deep_research: { label: 'Research', Icon: Microscope },
+  study: { label: 'Study', Icon: BookOpen },
   images: { label: 'Images', Icon: ImageIcon },
+  scheduled: { label: 'Scheduled', Icon: Clock },
   memory: { label: 'Memory', Icon: Bookmark },
   web: { label: 'Web', Icon: Globe },
   voice: { label: 'Voice', Icon: AudioLines },
@@ -90,6 +98,8 @@ export default function BottomNav({
           const Icon = meta.Icon
           const isCurrent =
             (toolId === 'projects' && activeView === 'projects') ||
+            (toolId === 'space' && activeView === 'space') ||
+            (toolId === 'scheduled' && activeView === 'scheduled') ||
             (toolId === 'search' && activeView === 'search')
           return (
             <button

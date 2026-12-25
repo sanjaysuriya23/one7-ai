@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, Check, Copy, Download } from 'lucide-react'
+import { ArrowLeft, Bookmark, Check, Copy, Download } from 'lucide-react'
 import { exportConversationFile, hapticLight, hapticSuccess } from '../services/nativeBridge'
 
 function buildSafeSrcDoc(language, code) {
@@ -48,10 +48,12 @@ export default function CanvasPreviewModal({
   isOpen,
   language = 'html',
   code = '',
+  onSaveToSpace,
   onClose,
 }) {
   const [tab, setTab] = useState('preview')
   const [copied, setCopied] = useState(false)
+  const [savedSpace, setSavedSpace] = useState(false)
 
   useEffect(() => {
     if (!isOpen) return
@@ -86,6 +88,14 @@ export default function CanvasPreviewModal({
     const content = ext === 'svg' ? code : safeSrcDoc
     const res = await exportConversationFile(`one7-preview.${ext}`, content, mime)
     if (res?.exported) hapticSuccess()
+  }
+
+  const handleSaveSpace = async () => {
+    if (!onSaveToSpace || savedSpace) return
+    await onSaveToSpace({ language, code: safeSrcDoc })
+    hapticSuccess()
+    setSavedSpace(true)
+    setTimeout(() => setSavedSpace(false), 2000)
   }
 
   return createPortal(
@@ -146,6 +156,18 @@ export default function CanvasPreviewModal({
           </div>
 
           <div className="flex items-center gap-1">
+            {onSaveToSpace && (
+              <button
+                type="button"
+                onClick={handleSaveSpace}
+                title="Save to Space"
+                aria-label="Save to Space"
+                className="inline-flex h-8 items-center gap-1 rounded-full bg-[var(--bg-surface)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
+              >
+                {savedSpace ? <Check className="h-3.5 w-3.5" /> : <Bookmark className="h-3.5 w-3.5" />}
+                <span className="hidden sm:inline">{savedSpace ? 'Saved' : 'Save'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleCopy}
