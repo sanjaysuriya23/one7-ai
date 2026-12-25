@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { API_VERSION } from "../config/models.js";
+import { getImageGenMode } from "../services/imageGen.js";
 
 const router = Router();
 
@@ -18,6 +19,7 @@ router.get("/health", (_req, res) => {
     geminiConfigured,
     openrouterConfigured,
     webSearchConfigured,
+    imageGenMode: getImageGenMode(),
   });
 });
 

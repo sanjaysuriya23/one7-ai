@@ -18,8 +18,10 @@ export default function LiveVoiceOverlay({
   replyPreview,
   error,
   autoSend,
+  autoListen = true,
   muted,
   onToggleAutoSend,
+  onToggleAutoListen,
   onToggleMute,
   onPrimaryAction,
   onClose,
@@ -231,22 +233,44 @@ export default function LiveVoiceOverlay({
 
       {/* Bottom controls */}
       <div className="flex flex-col items-center gap-5">
-        <button
-          type="button"
-          onClick={onToggleAutoSend}
-          className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
-            autoSend
-              ? 'border-white/45 bg-white/[0.12] text-white'
-              : 'border-white/[0.14] bg-[#0A0A0A] text-white/55 hover:text-white'
-          }`}
-        >
-          <span
-            className={`h-1.5 w-1.5 rounded-full ${
-              autoSend ? 'bg-white' : 'bg-white/30'
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={onToggleAutoSend}
+            className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
+              autoSend
+                ? 'border-white/45 bg-white/[0.12] text-white'
+                : 'border-white/[0.14] bg-[#0A0A0A] text-white/55 hover:text-white'
             }`}
-          />
-          <span>Auto-send on pause: {autoSend ? 'On' : 'Off'}</span>
-        </button>
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                autoSend ? 'bg-white' : 'bg-white/30'
+              }`}
+            />
+            <span>Auto-send: {autoSend ? 'On' : 'Off'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              hapticLight()
+              onToggleAutoListen?.()
+            }}
+            className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
+              autoListen
+                ? 'border-white/45 bg-white/[0.12] text-white'
+                : 'border-white/[0.14] bg-[#0A0A0A] text-white/55 hover:text-white'
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                autoListen ? 'bg-white' : 'bg-white/30'
+              }`}
+            />
+            <span>Auto-listen: {autoListen ? 'On' : 'Off'}</span>
+          </button>
+        </div>
 
         <div className="flex items-center gap-5">
           <button

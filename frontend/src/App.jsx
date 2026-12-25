@@ -10,6 +10,7 @@ import {
   BookOpen,
   Check,
   ChevronLeft,
+  CircleDashed,
   Code2,
   Copy,
   Download,
@@ -28,6 +29,7 @@ import {
   RefreshCw,
   RotateCcw,
   Share2,
+  Sparkles,
   Square,
   SquarePen,
   ThumbsDown,
@@ -39,6 +41,7 @@ import {
 import AttachmentSheet from './components/AttachmentSheet'
 import AuthModal from './components/AuthModal'
 import BottomNav from './components/BottomNav'
+import CanvasPreviewModal from './components/CanvasPreviewModal'
 import ChatSidebar from './components/ChatSidebar'
 import LiveVoiceOverlay from './components/LiveVoiceOverlay'
 import MarkdownMessage from './components/MarkdownMessage'
@@ -71,6 +74,7 @@ import {
   saveMemoryEnabledLocal,
   upsertCloudMemory,
 } from './features/memory/memoryStore'
+import { detectMemorableFact } from './features/memory/memoryDetect'
 import {
   DEFAULT_AGENT_ID,
   DEFAULT_SYSTEM_PROMPT,
@@ -120,6 +124,7 @@ import {
   hapticSuccess,
   hapticWarning,
   isSpeechSupported,
+  shareImageDataUrl,
   shareMessageText,
   speakText,
   stopSpeaking,
@@ -182,11 +187,21 @@ async function compressImageIfNeeded(file) {
   })
 }
 
-const APP_BUILD = '2026.12.25-r5'
+const APP_BUILD = '2026.12.25-r6'
 const THEME_STORAGE_KEY = 'one7_ai_theme_v1'
 const PINNED_TOOLS_STORAGE_KEY = 'one7_ai_pinned_tools_v1'
 const STYLE_PREFS_STORAGE_KEY = 'one7_ai_style_prefs_v1'
+const AUTO_LISTEN_STORAGE_KEY = 'one7_ai_auto_listen_v1'
 const PREWARM_DEBOUNCE_MS = 3 * 60 * 1000
+
+function loadAutoListen() {
+  try {
+    const raw = localStorage.getItem(AUTO_LISTEN_STORAGE_KEY)
+    return raw === null ? true : raw !== 'false'
+  } catch {
+    return true
+  }
+}
 
 const DEFAULT_STYLE_PREFS = {
   language_mode: 'auto',
@@ -257,6 +272,11 @@ const ChatMessageRow = memo(function ChatMessageRow({
   isSpeaking,
   isStreaming,
   canSpeak,
+  isTemporary = false,
+  memorySuggestion = null,
+  memorySuggestionSaved = false,
+  onSaveMemorySuggestion,
+  onDismissMemorySuggestion,
   onCopy,
   onShare,
   onSpeak,
@@ -265,6 +285,8 @@ const ChatMessageRow = memo(function ChatMessageRow({
   onRegenerate,
   onFeedback,
   onRemember,
+  onPreviewCode,
+  onSaveGeneratedImage,
   onSwitchModel,
 }) {
   const [isEditing, setIsEditing] = useState(false)
@@ -364,8 +386,8 @@ const ChatMessageRow = memo(function ChatMessageRow({
           {msg.content}
         </div>
         {!isStreaming && (
-          <div className="mt-1 flex items-center gap-1 opacity-70 transition md:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100">
-            {msg.content && (
+          <div className="mt-1 flex flex-wrap items-center justify-end gap-1 opacity-70 transition md:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100">
+            {!isTemporary && msg.content && (
               <button
                 type="button"
                 onClick={() => onRemember?.(msg.content)}
@@ -387,6 +409,35 @@ const ChatMessageRow = memo(function ChatMessageRow({
               <Pencil className="h-3 w-3" />
               <span>Edit</span>
             </button>
+          </div>
+        )}
+        {!isTemporary && memorySuggestion && (
+          <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] text-[var(--text-muted)]">
+            {memorySuggestionSaved ? (
+              <span className="inline-flex items-center gap-1 text-[var(--text-primary)]">
+                <Check className="h-3 w-3" />
+                <span>Saved</span>
+              </span>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onSaveMemorySuggestion?.(msg.id, memorySuggestion)}
+                  className="inline-flex items-center gap-1 font-medium text-[var(--text-primary)] hover:opacity-80"
+                >
+                  <Bookmark className="h-3 w-3" />
+                  <span>Save to Memory?</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDismissMemorySuggestion?.(msg.id)}
+                  aria-label="Dismiss memory suggestion"
+                  className="ml-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -449,10 +500,40 @@ const ChatMessageRow = memo(function ChatMessageRow({
           </p>
         )}
 
+        {msg.creatingImage && (
+          <div className="mb-2 flex w-full max-w-sm flex-col gap-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+            <div className="flex h-48 w-full items-center justify-center rounded-xl bg-[var(--bg-elevated)] animate-pulse">
+              <ImageIcon className="h-7 w-7 text-[var(--text-muted)]" strokeWidth={1.4} />
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">Creating image…</p>
+          </div>
+        )}
+
+        {msg.generatedImage?.dataUrl && (
+          <div className="mb-2 w-full max-w-md">
+            <img
+              src={msg.generatedImage.dataUrl}
+              alt={msg.generatedImage.prompt || 'Generated image'}
+              className="block max-w-full rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] object-contain"
+            />
+            <div className="mt-2 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onSaveGeneratedImage?.(msg.generatedImage)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Save / Share</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="block w-full max-w-full overflow-hidden">
           <MarkdownMessage
             content={msg.content}
             streaming={Boolean(msg.streaming)}
+            onPreviewCode={onPreviewCode}
           />
         </div>
 
@@ -758,6 +839,11 @@ export default function App() {
   const [memoryEnabled, setMemoryEnabled] = useState(() => loadMemoryEnabledLocal())
   const [memoryNotice, setMemoryNotice] = useState('')
   const [webSearchEnabled, setWebSearchEnabled] = useState(false)
+  const [imageGenMode, setImageGenMode] = useState(false)
+  const [temporaryChat, setTemporaryChat] = useState(false)
+  const [canvasPreview, setCanvasPreview] = useState({ open: false, language: 'html', code: '' })
+  const [dismissedMemoryIds, setDismissedMemoryIds] = useState(() => new Set())
+  const [savedMemoryIds, setSavedMemoryIds] = useState(() => new Set())
   const [settings, setSettings] = useState(() => loadSettings())
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
@@ -788,6 +874,7 @@ export default function App() {
   const [liveReplyPreview, setLiveReplyPreview] = useState('')
   const [liveVoiceError, setLiveVoiceError] = useState('')
   const [voiceAutoSend, setVoiceAutoSend] = useState(true)
+  const [voiceAutoListen, setVoiceAutoListen] = useState(() => loadAutoListen())
   const [voiceMuted, setVoiceMuted] = useState(false)
 
   // File & Image upload state
@@ -818,11 +905,14 @@ export default function App() {
   const recordingCancelledRef = useRef(false)
   const liveVoiceOpenRef = useRef(false)
   const voiceAutoSendRef = useRef(true)
+  const voiceAutoListenRef = useRef(true)
+  const autoListenTimerRef = useRef(null)
   const voiceMutedRef = useRef(false)
   const sendMessageRef = useRef(null)
   const overlayStateRef = useRef({
     deleteConfirmOpen: false,
     authModalOpen: false,
+    canvasPreviewOpen: false,
     attachmentSheetOpen: false,
     modelPickerOpen: false,
     liveVoiceOpen: false,
@@ -843,6 +933,15 @@ export default function App() {
   useEffect(() => {
     voiceAutoSendRef.current = voiceAutoSend
   }, [voiceAutoSend])
+
+  useEffect(() => {
+    voiceAutoListenRef.current = voiceAutoListen
+    try {
+      localStorage.setItem(AUTO_LISTEN_STORAGE_KEY, voiceAutoListen ? 'true' : 'false')
+    } catch {
+      // Ignore storage errors
+    }
+  }, [voiceAutoListen])
 
   useEffect(() => {
     voiceMutedRef.current = voiceMuted
@@ -876,9 +975,17 @@ export default function App() {
     }
   }, [])
 
+  const clearAutoListenTimer = useCallback(() => {
+    if (autoListenTimerRef.current) {
+      clearTimeout(autoListenTimerRef.current)
+      autoListenTimerRef.current = null
+    }
+  }, [])
+
   // Cleanup recorder, mic stream & TTS on unmount
   useEffect(() => {
     return () => {
+      clearAutoListenTimer()
       recordingCancelledRef.current = true
       try {
         if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
@@ -891,7 +998,7 @@ export default function App() {
       cleanupAudioResources()
       stopSpeaking()
     }
-  }, [cleanupAudioResources])
+  }, [cleanupAudioResources, clearAutoListenTimer])
 
   const openAuthModal = useCallback((mode = 'signin') => {
     setAuthModalMode(mode)
@@ -1300,6 +1407,7 @@ export default function App() {
   }, [])
 
   const handleOpenLiveVoice = useCallback(() => {
+    clearAutoListenTimer()
     hapticMedium()
     setVoiceError('')
     setIsDictating(false)
@@ -1307,9 +1415,10 @@ export default function App() {
     setLiveVoiceOpen(true)
     liveVoiceOpenRef.current = true
     startLiveListening()
-  }, [startLiveListening])
+  }, [clearAutoListenTimer, startLiveListening])
 
   const handleCloseLiveVoice = useCallback(() => {
+    clearAutoListenTimer()
     liveVoiceOpenRef.current = false
     setLiveVoiceOpen(false)
     stopAudioRecording({ cancel: true })
@@ -1319,13 +1428,14 @@ export default function App() {
     setLiveTranscript('')
     setLiveReplyPreview('')
     setLiveVoiceError('')
-  }, [stopAudioRecording])
+  }, [clearAutoListenTimer, stopAudioRecording])
 
   // Keep latest overlay flags & active view in a ref so native Back button never reads stale state
   useEffect(() => {
     overlayStateRef.current = {
       deleteConfirmOpen,
       authModalOpen,
+      canvasPreviewOpen: canvasPreview.open,
       attachmentSheetOpen,
       modelPickerOpen,
       liveVoiceOpen,
@@ -1339,6 +1449,7 @@ export default function App() {
   }, [
     deleteConfirmOpen,
     authModalOpen,
+    canvasPreview.open,
     attachmentSheetOpen,
     modelPickerOpen,
     liveVoiceOpen,
@@ -1358,6 +1469,10 @@ export default function App() {
     }
     if (state.authModalOpen) {
       setAuthModalOpen(false)
+      return true
+    }
+    if (state.canvasPreviewOpen) {
+      setCanvasPreview((prev) => ({ ...prev, open: false }))
       return true
     }
     if (state.attachmentSheetOpen) {
@@ -1398,11 +1513,16 @@ export default function App() {
     if (state.activeView !== 'home') {
       void stopSpeaking()
       setSpeakingMessageId(null)
+      if (temporaryChat) {
+        setConversations((prev) => prev.filter((c) => !c.temporary))
+        setActiveChatId(null)
+        setTemporaryChat(false)
+      }
       setActiveView('home')
       return true
     }
     return false
-  }, [handleCloseLiveVoice])
+  }, [handleCloseLiveVoice, temporaryChat])
 
   // Native Android hardware/gesture Back button navigation
   useEffect(() => {
@@ -1424,6 +1544,7 @@ export default function App() {
   const hasAnyOverlayOpen =
     deleteConfirmOpen ||
     authModalOpen ||
+    canvasPreview.open ||
     attachmentSheetOpen ||
     chatMenuOpen ||
     modelPickerOpen ||
@@ -1478,6 +1599,7 @@ export default function App() {
   }, [dismissTopOverlay])
 
   const handleLivePrimaryAction = useCallback(() => {
+    clearAutoListenTimer()
     if (liveVoiceState === 'listening') {
       stopAudioRecording({ cancel: false })
       return
@@ -1488,7 +1610,7 @@ export default function App() {
     }
 
     if (liveVoiceState === 'speaking') {
-      stopSpeaking()
+      void stopSpeaking()
       setSpeakingMessageId(null)
       startLiveListening()
       return
@@ -1501,7 +1623,7 @@ export default function App() {
     }
 
     startLiveListening()
-  }, [liveVoiceState, startLiveListening, stopAudioRecording])
+  }, [clearAutoListenTimer, liveVoiceState, startLiveListening, stopAudioRecording])
 
   const activeConversation = conversations.find((c) => c.id === activeChatId) || null
   const messages = activeConversation?.messages ?? EMPTY_MESSAGES
@@ -1647,12 +1769,12 @@ export default function App() {
     }
   }, [syncSessionState])
 
-  // Persist conversations to localStorage only when signed out (fallback mode)
+  // Persist conversations to localStorage only when signed out (never save temporary chats or huge dataUrls)
   useEffect(() => {
     if (user) return
     try {
       const serializable = conversations
-        .filter((chat) => chat.messages.length > 0)
+        .filter((chat) => !chat.temporary && chat.messages.length > 0)
         .map((chat) => ({
           id: chat.id,
           title: chat.title,
@@ -1671,11 +1793,22 @@ export default function App() {
                   charCount: att.charCount,
                 }))
               : undefined
+            const safeGeneratedImage = msg.generatedImage
+              ? {
+                  prompt: msg.generatedImage.prompt,
+                  mimeType: msg.generatedImage.mimeType,
+                  width: msg.generatedImage.width,
+                  height: msg.generatedImage.height,
+                }
+              : undefined
             return {
               ...msg,
               streaming: false,
               searchingWeb: false,
+              creatingImage: false,
+              wakingUp: false,
               ...(safeAttachments ? { attachments: safeAttachments } : {}),
+              ...(safeGeneratedImage ? { generatedImage: safeGeneratedImage } : {}),
             }
           }),
         }))
@@ -1942,18 +2075,25 @@ export default function App() {
     abortControllerRef.current?.abort()
   }, [])
 
+  const clearTemporaryIfAny = useCallback(() => {
+    setConversations((prev) => prev.filter((c) => !c.temporary))
+    setTemporaryChat(false)
+  }, [])
+
   const handleNewChat = useCallback(() => {
     abortControllerRef.current?.abort()
     abortControllerRef.current = null
     setIsStreaming(false)
+    clearTemporaryIfAny()
     setActiveChatId(null)
     setActiveView('home')
     setChatMenuOpen(false)
+    setImageGenMode(false)
     setInput('')
     setMobileSidebarOpen(false)
     shouldAutoScrollRef.current = true
     textareaRef.current?.focus()
-  }, [])
+  }, [clearTemporaryIfAny])
 
   const handleSelectChat = useCallback(
     (chatId) => {
@@ -1965,6 +2105,7 @@ export default function App() {
       abortControllerRef.current?.abort()
       abortControllerRef.current = null
       setIsStreaming(false)
+      clearTemporaryIfAny()
       setActiveChatId(chatId)
       setActiveView('chat')
       setChatMenuOpen(false)
@@ -1975,7 +2116,7 @@ export default function App() {
       setMobileSidebarOpen(false)
       shouldAutoScrollRef.current = true
     },
-    [activeChatId, conversations],
+    [activeChatId, clearTemporaryIfAny, conversations],
   )
 
   const handleTogglePinTool = useCallback((toolId) => {
@@ -1991,6 +2132,13 @@ export default function App() {
       switch (toolId) {
         case 'projects':
           setActiveView('projects')
+          break
+        case 'images':
+          clearTemporaryIfAny()
+          setActiveChatId(null)
+          setImageGenMode(true)
+          setActiveView('home')
+          setTimeout(() => textareaRef.current?.focus(), 60)
           break
         case 'memory':
           setSettingsSubPage('personalization')
@@ -2024,7 +2172,7 @@ export default function App() {
           break
       }
     },
-    [handleOpenLiveVoice],
+    [clearTemporaryIfAny, handleOpenLiveVoice],
   )
 
   const handleSignOut = useCallback(async () => {
@@ -2424,6 +2572,139 @@ export default function App() {
     )
   }, [])
 
+  const handleSaveGeneratedImage = useCallback(async (imgObj) => {
+    if (!imgObj?.dataUrl) return
+    const ext = imgObj.mimeType?.includes('jpeg')
+      ? 'jpg'
+      : imgObj.mimeType?.includes('webp')
+        ? 'webp'
+        : 'png'
+    const res = await shareImageDataUrl(`one7-image-${Date.now()}.${ext}`, imgObj.dataUrl)
+    if (res?.exported) hapticSuccess()
+  }, [])
+
+  const handleSaveMemorySuggestion = useCallback(
+    (msgId, factText) => {
+      handleAddMemory(factText)
+      setSavedMemoryIds((prev) => {
+        const next = new Set(prev)
+        next.add(msgId)
+        return next
+      })
+    },
+    [handleAddMemory],
+  )
+
+  const handleDismissMemorySuggestion = useCallback((msgId) => {
+    setDismissedMemoryIds((prev) => {
+      const next = new Set(prev)
+      next.add(msgId)
+      return next
+    })
+  }, [])
+
+  const handlePreviewCode = useCallback((language, code) => {
+    hapticLight()
+    setCanvasPreview({ open: true, language, code })
+  }, [])
+
+  const generateImageMessage = useCallback(
+    async (rawPrompt) => {
+      const prompt = String(rawPrompt || '').replace(/\s+/g, ' ').trim()
+      if (!prompt || isSendingRef.current) return
+      isSendingRef.current = true
+      hapticLight()
+
+      const isTemp = temporaryChat
+      const now = Date.now()
+      const targetChatId = activeChatId || createId()
+      const existingChat = activeChatId
+        ? conversations.find((c) => c.id === activeChatId)
+        : null
+      const userMessage = createMessage('user', prompt)
+      const assistantMessage = createMessage('assistant', '', {
+        streaming: true,
+        creatingImage: true,
+      })
+
+      shouldAutoScrollRef.current = true
+      setActiveChatId(targetChatId)
+      setActiveView('chat')
+      setInput('')
+      setIsStreaming(true)
+      setConversations((prev) => {
+        if (existingChat) {
+          return sortConversations(
+            prev.map((chat) =>
+              chat.id === targetChatId
+                ? {
+                    ...chat,
+                    updatedAt: now,
+                    messages: [...chat.messages, userMessage, assistantMessage],
+                  }
+                : chat,
+            ),
+          )
+        }
+        return sortConversations([
+          {
+            id: targetChatId,
+            title: buildChatTitle(prompt),
+            model,
+            temporary: isTemp,
+            projectId: isTemp ? null : activeProjectId || null,
+            updatedAt: now,
+            messages: [userMessage, assistantMessage],
+          },
+          ...prev,
+        ])
+      })
+
+      try {
+        const response = await fetch(`${API_BASE}/api/generate-image`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt, aspect: 'square' }),
+        })
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok || !data?.dataUrl) {
+          throw new Error(
+            data?.error || `Image generation failed (HTTP ${response.status}).`,
+          )
+        }
+
+        hapticSuccess()
+        updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
+          ...msg,
+          streaming: false,
+          creatingImage: false,
+          generatedImage: {
+            dataUrl: data.dataUrl,
+            mimeType: data.mimeType || 'image/png',
+            width: data.width,
+            height: data.height,
+            prompt,
+          },
+        }))
+      } catch (err) {
+        updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
+          ...msg,
+          streaming: false,
+          creatingImage: false,
+          isError: true,
+          content:
+            err instanceof Error && err.message
+              ? err.message
+              : 'Could not generate image right now.',
+        }))
+      } finally {
+        isSendingRef.current = false
+        setIsStreaming(false)
+      }
+    },
+    [activeChatId, activeProjectId, conversations, model, temporaryChat, updateAssistantMessage],
+  )
+
   const sendMessage = useCallback(
     async (rawText, options = {}) => {
       const { retryErrorMsgId = null, overrideMessages = null } = options
@@ -2435,14 +2716,36 @@ export default function App() {
       const trimmed = String(rawText || '').trim()
       if ((!trimmed && !hasAttachments) || isStreaming || uploadingFileName) return
 
+      // Intercept /imagine <prompt> shortcut or Create Image mode
+      const imagineMatch = !hasAttachments && !retryErrorMsgId && !overrideMessages
+        ? /^\/imagine(?:\s+([\s\S]+))?$/i.exec(trimmed)
+        : null
+      if (imagineMatch) {
+        const imgPrompt = (imagineMatch[1] || '').trim()
+        if (imgPrompt) {
+          void generateImageMessage(imgPrompt)
+        } else {
+          setImageGenMode(true)
+          setInput('')
+        }
+        return
+      }
+      if (imageGenMode && !hasAttachments && !retryErrorMsgId && !overrideMessages) {
+        void generateImageMessage(trimmed)
+        return
+      }
+
       // Intercept /remember <fact> command without calling the chat backend
       const rememberMatch = !hasAttachments && !retryErrorMsgId && !overrideMessages
         ? /^\/remember(?:\s+([\s\S]+))?$/i.exec(trimmed)
         : null
       if (rememberMatch) {
         const fact = (rememberMatch[1] || '').trim()
-        if (fact) {
+        if (fact && !temporaryChat) {
           handleAddMemory(fact)
+          setInput('')
+        } else if (temporaryChat) {
+          setMemoryNotice('Memory is disabled in Temporary chat.')
           setInput('')
         } else {
           setMemoryNotice('Usage: /remember <fact you want me to remember>')
@@ -2504,13 +2807,13 @@ export default function App() {
         existingChat?.title && existingChat.title !== 'New Chat'
           ? existingChat.title
           : buildChatTitle(content)
-      const syncUserId = userIdRef.current
+      const syncUserId = temporaryChat ? null : userIdRef.current
 
-      // Persist newly uploaded documents in IndexedDB & live ref keyed by chatId
+      // Persist newly uploaded documents in IndexedDB & live ref keyed by chatId (skip for Temporary chat)
       const newDocs = activeAttachments.filter(
         (item) => item.type === 'document' && typeof item.text === 'string' && item.text.trim(),
       )
-      if (newDocs.length > 0) {
+      if (!temporaryChat && newDocs.length > 0) {
         const merged = await saveChatDocs(targetChatId, newDocs)
         chatDocsRef.current.set(targetChatId, merged)
         setLoadedChatDocs({ chatId: targetChatId, docs: merged })
@@ -2636,7 +2939,8 @@ export default function App() {
           id: targetChatId,
           title: conversationTitle,
           model,
-          projectId: targetProjectId,
+          temporary: temporaryChat,
+          projectId: temporaryChat ? null : targetProjectId,
           updatedAt: now,
           messages: [userMessage, assistantMessage],
         }
@@ -2708,11 +3012,12 @@ export default function App() {
           files: projFiles.map((f) => ({ name: f.name, text: f.text })),
         }
       }
-      const activeMemoriesPayload = memoryEnabled
-        ? memories
-            .filter((m) => m.enabled !== false && m.content?.trim())
-            .map((m) => ({ content: m.content, enabled: true }))
-        : []
+      const activeMemoriesPayload =
+        !temporaryChat && memoryEnabled
+          ? memories
+              .filter((m) => m.enabled !== false && m.content?.trim())
+              .map((m) => ({ content: m.content, enabled: true }))
+          : []
 
       try {
         const response = await fetch(`${API_BASE}/api/chat`, {
@@ -3063,7 +3368,15 @@ export default function App() {
                 onStart: () => setSpeakingMessageId(assistantMessage.id),
                 onEnd: () => {
                   setSpeakingMessageId(null)
-                  if (liveVoiceOpenRef.current) {
+                  if (!liveVoiceOpenRef.current) return
+                  if (voiceAutoListenRef.current) {
+                    clearAutoListenTimer()
+                    autoListenTimerRef.current = setTimeout(() => {
+                      if (liveVoiceOpenRef.current) {
+                        startLiveListening()
+                      }
+                    }, 450)
+                  } else {
                     setLiveVoiceState('idle')
                   }
                 },
@@ -3171,8 +3484,11 @@ export default function App() {
       activeChatId,
       activeProjectId,
       attachments,
+      clearAutoListenTimer,
       conversations,
+      generateImageMessage,
       handleAddMemory,
+      imageGenMode,
       isStreaming,
       memories,
       memoryEnabled,
@@ -3181,7 +3497,9 @@ export default function App() {
       projects,
       quotaMap,
       settings,
+      startLiveListening,
       stylePrefs,
+      temporaryChat,
       updateAssistantMessage,
       uploadingFileName,
       webSearchEnabled,
@@ -3515,20 +3833,36 @@ export default function App() {
 
       {/* Floating rounded pill Message Composer */}
       <div className="relative flex flex-col rounded-[26px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1.5 transition focus-within:border-[var(--border-strong)]">
-        {webSearchEnabled && (
-          <div className="mb-1 flex items-center px-1.5 pt-0.5">
-            <button
-              type="button"
-              onClick={() => {
-                hapticLight()
-                setWebSearchEnabled(false)
-              }}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-pill-bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent-pill-fg)] transition hover:opacity-90"
-            >
-              <Globe className="h-3 w-3" />
-              <span>Web</span>
-              <X className="h-3 w-3 opacity-75" />
-            </button>
+        {(webSearchEnabled || imageGenMode) && (
+          <div className="mb-1 flex flex-wrap items-center gap-1.5 px-1.5 pt-0.5">
+            {imageGenMode && (
+              <button
+                type="button"
+                onClick={() => {
+                  hapticLight()
+                  setImageGenMode(false)
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-pill-bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent-pill-fg)] transition hover:opacity-90"
+              >
+                <Sparkles className="h-3 w-3" />
+                <span>Image</span>
+                <X className="h-3 w-3 opacity-75" />
+              </button>
+            )}
+            {webSearchEnabled && (
+              <button
+                type="button"
+                onClick={() => {
+                  hapticLight()
+                  setWebSearchEnabled(false)
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-pill-bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent-pill-fg)] transition hover:opacity-90"
+              >
+                <Globe className="h-3 w-3" />
+                <span>Web</span>
+                <X className="h-3 w-3 opacity-75" />
+              </button>
+            )}
           </div>
         )}
 
@@ -3646,7 +3980,7 @@ export default function App() {
     <div className="relative flex h-[100dvh] w-full max-w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Collapsible ChatGPT-style Sidebar */}
       <ChatSidebar
-        conversations={conversations}
+        conversations={conversations.filter((c) => !c.temporary)}
         activeChatId={activeChatId}
         projects={projects}
         activeProjectId={activeProjectId}
@@ -3753,20 +4087,45 @@ export default function App() {
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleOpenLiveVoice}
-                  title="Live Voice"
-                  aria-label="Open Live Voice mode"
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)] active:scale-95"
-                >
-                  <AudioLines className="h-[19px] w-[19px]" strokeWidth={1.75} />
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hapticLight()
+                      setTemporaryChat((prev) => !prev)
+                    }}
+                    aria-pressed={temporaryChat}
+                    title={temporaryChat ? 'Temporary chat on' : 'Start temporary chat'}
+                    aria-label={temporaryChat ? 'Disable temporary chat' : 'Enable temporary chat'}
+                    className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition active:scale-95 ${
+                      temporaryChat
+                        ? 'border-[var(--accent-pill-bg)] bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
+                    }`}
+                  >
+                    <CircleDashed className="h-[19px] w-[19px]" strokeWidth={1.75} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleOpenLiveVoice}
+                    title="Live Voice"
+                    aria-label="Open Live Voice mode"
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)] active:scale-95"
+                  >
+                    <AudioLines className="h-[19px] w-[19px]" strokeWidth={1.75} />
+                  </button>
+                </div>
               </div>
             </header>
 
             <main className="flex min-h-0 flex-1 flex-col justify-center overflow-y-auto px-5 pb-4">
               <div className="mx-auto w-full max-w-md text-center animate-fade-up">
+                {temporaryChat && (
+                  <p className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-3 py-1 text-[11px] font-medium text-[var(--text-muted)]">
+                    <CircleDashed className="h-3 w-3" />
+                    <span>Temporary chat · Not saved to history or Memory</span>
+                  </p>
+                )}
                 <h1 className="text-[26px] font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
                   {homeGreeting}
                 </h1>
@@ -3995,25 +4354,59 @@ export default function App() {
               className="relative z-10 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 sm:px-6"
             >
               <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-6 py-5 pb-6">
-                {messages.map((msg) => (
-                  <ChatMessageRow
-                    key={msg.id}
-                    msg={msg}
-                    isCopied={copiedId === msg.id}
-                    isSpeaking={speakingMessageId === msg.id}
-                    isStreaming={isStreaming}
-                    canSpeak={speechSynthAvailable}
-                    onCopy={handleCopy}
-                    onShare={handleShareMessage}
-                    onSpeak={handleSpeakMessage}
-                    onRetry={handleRetryMessage}
-                    onEditResend={handleEditResend}
-                    onRegenerate={handleRegenerateMessage}
-                    onFeedback={handleFeedbackMessage}
-                    onRemember={handleAddMemory}
-                    onSwitchModel={handleOpenModelPicker}
-                  />
-                ))}
+                {temporaryChat && (
+                  <div className="flex justify-center">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-3 py-1 text-[11px] text-[var(--text-muted)]">
+                      <CircleDashed className="h-3 w-3" />
+                      <span>Temporary chat · Not saved to history or Memory</span>
+                    </span>
+                  </div>
+                )}
+                {messages.map((msg) => {
+                  const candidateFact =
+                    !temporaryChat &&
+                    memoryEnabled &&
+                    msg.role === 'user' &&
+                    !dismissedMemoryIds.has(msg.id)
+                      ? detectMemorableFact(msg.content)
+                      : null
+                  const alreadyInMemory =
+                    candidateFact &&
+                    memories.some(
+                      (m) => m.content?.trim().toLowerCase() === candidateFact.toLowerCase(),
+                    )
+                  const suggestion =
+                    candidateFact && (!alreadyInMemory || savedMemoryIds.has(msg.id))
+                      ? candidateFact
+                      : null
+
+                  return (
+                    <ChatMessageRow
+                      key={msg.id}
+                      msg={msg}
+                      isCopied={copiedId === msg.id}
+                      isSpeaking={speakingMessageId === msg.id}
+                      isStreaming={isStreaming}
+                      canSpeak={speechSynthAvailable}
+                      isTemporary={temporaryChat}
+                      memorySuggestion={suggestion}
+                      memorySuggestionSaved={savedMemoryIds.has(msg.id)}
+                      onSaveMemorySuggestion={handleSaveMemorySuggestion}
+                      onDismissMemorySuggestion={handleDismissMemorySuggestion}
+                      onCopy={handleCopy}
+                      onShare={handleShareMessage}
+                      onSpeak={handleSpeakMessage}
+                      onRetry={handleRetryMessage}
+                      onEditResend={handleEditResend}
+                      onRegenerate={handleRegenerateMessage}
+                      onFeedback={handleFeedbackMessage}
+                      onRemember={handleAddMemory}
+                      onPreviewCode={handlePreviewCode}
+                      onSaveGeneratedImage={handleSaveGeneratedImage}
+                      onSwitchModel={handleOpenModelPicker}
+                    />
+                  )
+                })}
                 <div ref={messagesEndRef} />
               </div>
             </main>
@@ -4047,11 +4440,21 @@ export default function App() {
       <AttachmentSheet
         isOpen={attachmentSheetOpen}
         webSearchEnabled={webSearchEnabled}
+        imageGenMode={imageGenMode}
         onClose={() => setAttachmentSheetOpen(false)}
         onPickCamera={() => cameraInputRef.current?.click()}
         onPickPhotos={() => photoInputRef.current?.click()}
         onPickFiles={handleOpenFilePicker}
         onToggleWebSearch={() => setWebSearchEnabled((prev) => !prev)}
+        onToggleImageGen={() => setImageGenMode((prev) => !prev)}
+      />
+
+      {/* Sandboxed Live HTML / SVG Canvas Preview */}
+      <CanvasPreviewModal
+        isOpen={canvasPreview.open}
+        language={canvasPreview.language}
+        code={canvasPreview.code}
+        onClose={() => setCanvasPreview((prev) => ({ ...prev, open: false }))}
       />
 
       {/* Settings modal */}
@@ -4122,8 +4525,10 @@ export default function App() {
         replyPreview={liveReplyPreview}
         error={liveVoiceError}
         autoSend={voiceAutoSend}
+        autoListen={voiceAutoListen}
         muted={voiceMuted}
         onToggleAutoSend={() => setVoiceAutoSend((prev) => !prev)}
+        onToggleAutoListen={() => setVoiceAutoListen((prev) => !prev)}
         onToggleMute={() => {
           setVoiceMuted((prev) => {
             const next = !prev

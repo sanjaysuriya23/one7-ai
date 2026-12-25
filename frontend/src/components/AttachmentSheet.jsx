@@ -1,16 +1,18 @@
 import { useEffect } from 'react'
 import { createPortal } from 'react-dom'
-import { Camera, FileText, Globe, Image as ImageIcon, X } from 'lucide-react'
+import { Camera, FileText, Globe, Image as ImageIcon, Sparkles, X } from 'lucide-react'
 import { hapticLight } from '../services/nativeBridge'
 
 export default function AttachmentSheet({
   isOpen,
   webSearchEnabled,
+  imageGenMode,
   onClose,
   onPickCamera,
   onPickPhotos,
   onPickFiles,
   onToggleWebSearch,
+  onToggleImageGen,
 }) {
   useEffect(() => {
     if (!isOpen) return
@@ -87,6 +89,46 @@ export default function AttachmentSheet({
             <span className="text-xs font-medium">Files</span>
           </button>
         </div>
+
+        {/* Create image toggle row */}
+        <button
+          type="button"
+          role="switch"
+          aria-checked={imageGenMode}
+          onClick={() => {
+            hapticLight()
+            onToggleImageGen?.()
+          }}
+          className="mt-3 flex w-full items-center justify-between gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 text-left transition hover:bg-[var(--bg-elevated)]"
+        >
+          <div className="flex items-center gap-3">
+            <Sparkles className="h-5 w-5 text-[var(--text-primary)]" strokeWidth={1.6} />
+            <div>
+              <p className="text-xs font-semibold text-[var(--text-primary)]">
+                Create image
+              </p>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Generate AI images from a prompt
+              </p>
+            </div>
+          </div>
+
+          <span
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${
+              imageGenMode
+                ? 'border-[var(--accent-pill-bg)] bg-[var(--accent-pill-bg)]'
+                : 'border-[var(--border-strong)] bg-[var(--bg-canvas)]'
+            }`}
+          >
+            <span
+              className={`inline-block h-4 w-4 rounded-full transition-transform ${
+                imageGenMode
+                  ? 'translate-x-5.5 bg-[var(--accent-pill-fg)]'
+                  : 'translate-x-1 bg-[var(--text-muted)]'
+              }`}
+            />
+          </span>
+        </button>
 
         {/* Quick Web Search toggle row */}
         <button

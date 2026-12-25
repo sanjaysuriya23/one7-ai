@@ -327,6 +327,68 @@ export async function exportConversationFile(
   }
 }
 
+export async function shareImageDataUrl(filename = 'one7-image.png', dataUrl = '') {
+  const safeFilename = String(filename || 'one7-image.png').replace(
+    /[^a-zA-Z0-9._-]/g,
+    '-',
+  )
+  const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(String(dataUrl || ''))
+  if (!match) return { exported: false, method: 'invalid' }
+  const mimeType = match[1]
+  const base64Data = match[2]
+
+  if (hasNativePlugin('Filesystem') && hasNativePlugin('Share')) {
+    try {
+      const writeResult = await Filesystem.writeFile({
+        path: safeFilename,
+        data: base64Data,
+        directory: Directory.Cache,
+      })
+      const uri =
+        writeResult?.uri ||
+        (
+          await Filesystem.getUri({
+            directory: Directory.Cache,
+            path: safeFilename,
+          })
+        )?.uri
+      if (uri) {
+        await Share.share({
+          title: safeFilename,
+          files: [uri],
+          dialogTitle: 'Save or share image',
+        })
+        return { exported: true, method: 'native-file' }
+      }
+    } catch (err) {
+      if (isShareCanceledError(err)) {
+        return { exported: false, method: 'canceled' }
+      }
+    }
+  }
+
+  // Web download fallback
+  try {
+    const binary = atob(base64Data)
+    const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i)
+    }
+    const blob = new Blob([bytes], { type: mimeType })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = safeFilename
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    return { exported: true, method: 'download' }
+  } catch {
+    return { exported: false, method: 'failed' }
+  }
+}
+
 export function hapticLight() {
   if (!hasNativePlugin('Haptics')) return
   try {

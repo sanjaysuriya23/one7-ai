@@ -8,6 +8,7 @@ import chatRouter from "./src/routes/chat.js";
 import feedbackRouter from "./src/routes/feedback.js";
 import filesRouter from "./src/routes/files.js";
 import healthRouter from "./src/routes/health.js";
+import imagesRouter from "./src/routes/images.js";
 import modelsRouter from "./src/routes/models.js";
 import voiceRouter from "./src/routes/voice.js";
 
@@ -22,6 +23,7 @@ app.use("/api", modelsRouter);
 app.use("/api", accountRouter);
 app.use("/api", voiceRouter);
 app.use("/api", filesRouter);
+app.use("/api", imagesRouter);
 app.use("/api", feedbackRouter);
 app.use("/api", chatRouter);
 

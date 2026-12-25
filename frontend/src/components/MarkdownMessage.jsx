@@ -1,5 +1,5 @@
-import { memo, useState } from 'react'
-import { Check, Copy } from 'lucide-react'
+import { createContext, memo, useContext, useState } from 'react'
+import { Check, Copy, Eye } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import remarkGfm from 'remark-gfm'
@@ -85,8 +85,15 @@ const codeBlockTheme = {
   },
 }
 
+const PreviewCodeContext = createContext(null)
+
+const PREVIEWABLE_LANGUAGES = new Set(['html', 'htm', 'svg'])
+
 function CodeBlock({ language, code }) {
   const [copied, setCopied] = useState(false)
+  const onPreviewCode = useContext(PreviewCodeContext)
+  const normalizedLang = String(language || '').trim().toLowerCase()
+  const canPreview = Boolean(onPreviewCode) && PREVIEWABLE_LANGUAGES.has(normalizedLang)
 
   const handleCopy = async () => {
     try {
@@ -105,24 +112,37 @@ function CodeBlock({ language, code }) {
           {language || 'text'}
         </span>
 
-        <button
-          type="button"
-          onClick={handleCopy}
-          aria-label="Copy code"
-          className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium text-[#ECECEC]/75 transition hover:bg-white/[0.1] hover:text-white active:scale-[0.97]"
-        >
-          {copied ? (
-            <>
-              <Check className="h-3 w-3" />
-              <span>Copied</span>
-            </>
-          ) : (
-            <>
-              <Copy className="h-3 w-3" />
-              <span>Copy</span>
-            </>
+        <div className="flex items-center gap-1">
+          {canPreview && (
+            <button
+              type="button"
+              onClick={() => onPreviewCode(normalizedLang, code)}
+              aria-label="Preview code live"
+              className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium text-[#ECECEC]/80 transition hover:bg-white/[0.1] hover:text-white active:scale-[0.97]"
+            >
+              <Eye className="h-3 w-3" />
+              <span>Preview</span>
+            </button>
           )}
-        </button>
+          <button
+            type="button"
+            onClick={handleCopy}
+            aria-label="Copy code"
+            className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium text-[#ECECEC]/75 transition hover:bg-white/[0.1] hover:text-white active:scale-[0.97]"
+          >
+            {copied ? (
+              <>
+                <Check className="h-3 w-3" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="h-3 w-3" />
+                <span>Copy</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       <div className="max-w-full overflow-x-auto">
@@ -365,35 +385,37 @@ function stripToolCalls(text, streaming) {
   return cleaned.trimStart()
 }
 
-function MarkdownMessageBase({ content, streaming }) {
+function MarkdownMessageBase({ content, streaming, onPreviewCode }) {
   const sanitizedContent = normalizeMathDelimiters(stripToolCalls(content, streaming))
 
   return (
-    <div className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-[15px] leading-[1.6] text-[var(--text-primary)]">
-      {sanitizedContent ? (
-        <ReactMarkdown
-          remarkPlugins={remarkPlugins}
-          rehypePlugins={rehypePlugins}
-          components={markdownComponents}
-        >
-          {sanitizedContent}
-        </ReactMarkdown>
-      ) : streaming ? (
-        <span
-          aria-label="Thinking"
-          className="inline-flex items-center gap-1.5 py-2"
-        >
-          <span className="h-2.5 w-2.5 rounded-full bg-[var(--text-primary)] animate-pulse" />
-        </span>
-      ) : null}
+    <PreviewCodeContext.Provider value={onPreviewCode || null}>
+      <div className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-[15px] leading-[1.6] text-[var(--text-primary)]">
+        {sanitizedContent ? (
+          <ReactMarkdown
+            remarkPlugins={remarkPlugins}
+            rehypePlugins={rehypePlugins}
+            components={markdownComponents}
+          >
+            {sanitizedContent}
+          </ReactMarkdown>
+        ) : streaming ? (
+          <span
+            aria-label="Thinking"
+            className="inline-flex items-center gap-1.5 py-2"
+          >
+            <span className="h-2.5 w-2.5 rounded-full bg-[var(--text-primary)] animate-pulse" />
+          </span>
+        ) : null}
 
-      {streaming && sanitizedContent && (
-        <span
-          aria-label="Streaming"
-          className="mt-1 inline-block h-4 w-1.5 rounded-full bg-[var(--text-primary)] align-middle animate-cursor-blink"
-        />
-      )}
-    </div>
+        {streaming && sanitizedContent && (
+          <span
+            aria-label="Streaming"
+            className="mt-1 inline-block h-4 w-1.5 rounded-full bg-[var(--text-primary)] align-middle animate-cursor-blink"
+          />
+        )}
+      </div>
+    </PreviewCodeContext.Provider>
   )
 }
 

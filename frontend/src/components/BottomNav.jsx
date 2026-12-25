@@ -6,6 +6,7 @@ import {
   Folder,
   Globe,
   Home,
+  Image as ImageIcon,
   LayoutGrid,
   Search,
   Settings,
@@ -14,6 +15,7 @@ import { hapticLight } from '../services/nativeBridge'
 
 const TOOL_TAB_META = {
   projects: { label: 'Projects', Icon: Folder },
+  images: { label: 'Images', Icon: ImageIcon },
   memory: { label: 'Memory', Icon: Bookmark },
   web: { label: 'Web', Icon: Globe },
   voice: { label: 'Voice', Icon: AudioLines },

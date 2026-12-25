@@ -5,6 +5,7 @@ import {
   FileText,
   Folder,
   Globe,
+  Image as ImageIcon,
   Pin,
   Search,
   Settings,
@@ -13,6 +14,7 @@ import { hapticLight } from '../services/nativeBridge'
 
 const TOOLS = [
   { id: 'projects', label: 'Projects', subtitle: 'Instructions & files', Icon: Folder },
+  { id: 'images', label: 'Images', subtitle: 'Create AI images', Icon: ImageIcon },
   { id: 'memory', label: 'Memory', subtitle: 'Saved facts', Icon: Bookmark },
   { id: 'web', label: 'Web Search', subtitle: 'Live sources', Icon: Globe },
   { id: 'voice', label: 'Voice Mode', subtitle: 'Hands-free chat', Icon: AudioLines },
