@@ -339,6 +339,7 @@ router.post("/chat", async (req, res) => {
   openSseStream();
 
   let webSearchBlock = "";
+  let researchSteeringRequirements = [];
   const emitSseEvent = (payload) => {
     if (controller.signal.aborted || res.writableEnded) return;
     openSseStream();
@@ -401,6 +402,12 @@ router.post("/chat", async (req, res) => {
       if (research.sources.length > 0) {
         webSearchBlock = formatSourcesForPrompt(research.sources);
       }
+      if (
+        Array.isArray(research.updatedRequirements) &&
+        research.updatedRequirements.length > 0
+      ) {
+        researchSteeringRequirements = research.updatedRequirements;
+      }
     } catch {
       emitSseEvent({ type: "tool.completed", tool: "deep_research" });
     }
@@ -445,8 +452,13 @@ router.post("/chat", async (req, res) => {
   const dataStatsBlock = hasDataStats
     ? `Verified client-side dataAnalysisSummary (use ONLY these exact computed numbers):\n${JSON.stringify(dataAnalysisSummary).slice(0, 8000)}`
     : "";
+  const steeringBlock =
+    researchSteeringRequirements.length > 0
+      ? `Live User Refinements (prioritize while preserving earlier research findings):\n${researchSteeringRequirements.map((r, idx) => `${idx + 1}. ${r}`).join("\n")}`
+      : "";
   const extraDirectives = [
     ...orchestration.systemDirectives,
+    ...(steeringBlock ? [steeringBlock] : []),
     ...(dataStatsBlock ? [dataStatsBlock] : []),
   ];
 

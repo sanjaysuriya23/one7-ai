@@ -50,6 +50,7 @@ import CanvasPreviewModal from './components/CanvasPreviewModal'
 import ChatSidebar from './components/ChatSidebar'
 import LibraryView from './components/LibraryView'
 import LiveVoiceOverlay from './components/LiveVoiceOverlay'
+import MeetingsView from './components/MeetingsView'
 import ModelPicker from './components/ModelPicker'
 import MoreView from './components/MoreView'
 import ProjectsView from './components/ProjectsView'
@@ -222,7 +223,7 @@ async function compressImageIfNeeded(file) {
   })
 }
 
-const APP_BUILD = '2026.12.25-r8'
+const APP_BUILD = '2026.12.25-r9'
 const THEME_STORAGE_KEY = 'one7_ai_theme_v1'
 const PINNED_TOOLS_STORAGE_KEY = 'one7_ai_pinned_tools_v1'
 const STYLE_PREFS_STORAGE_KEY = 'one7_ai_style_prefs_v1'
@@ -314,6 +315,53 @@ const DEFAULT_TEMPERATURE = 0.55
 const EMPTY_MESSAGES = []
 const EMPTY_DOCS = []
 
+function InlineSteerForm({ activeResearchId, steerNotice, onSteer }) {
+  const [draft, setDraft] = useState('')
+  const [sending, setSending] = useState(false)
+
+  const handleSteerSubmit = async (e) => {
+    e.preventDefault()
+    const clean = draft.trim()
+    if (!clean || sending || !activeResearchId) return
+    setSending(true)
+    try {
+      const ok = await onSteer?.(clean)
+      if (ok) setDraft('')
+    } finally {
+      setSending(false)
+    }
+  }
+
+  return (
+    <div className="mb-2.5 max-w-md space-y-1.5">
+      <form onSubmit={handleSteerSubmit} className="flex items-center gap-1.5">
+        <input
+          type="text"
+          maxLength={300}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="Refine research mid-run…"
+          aria-label="Refine research mid-run"
+          className="h-8 min-w-0 flex-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--border-strong)]"
+        />
+        <button
+          type="submit"
+          disabled={!draft.trim() || sending}
+          className="inline-flex h-8 shrink-0 items-center rounded-full bg-[var(--accent-pill-bg)] px-3 text-[11px] font-semibold text-[var(--accent-pill-fg)] transition hover:opacity-90 disabled:opacity-40"
+        >
+          {sending ? '…' : 'Steer'}
+        </button>
+      </form>
+      {steerNotice && (
+        <p className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-surface)] px-2.5 py-0.5 text-[10.5px] text-[var(--text-muted)]">
+          <Check className="h-3 w-3 text-[var(--text-primary)]" />
+          <span>{steerNotice}</span>
+        </p>
+      )}
+    </div>
+  )
+}
+
 const ChatMessageRow = memo(function ChatMessageRow({
   msg,
   isCopied,
@@ -338,6 +386,9 @@ const ChatMessageRow = memo(function ChatMessageRow({
   onSaveFlashcardDeck,
   onSwitchVersion,
   onSwitchModel,
+  activeResearchId = null,
+  steerNotice = '',
+  onSteerResearch,
 }) {
   const [isEditing, setIsEditing] = useState(false)
   const [editDraft, setEditDraft] = useState('')
@@ -582,6 +633,14 @@ const ChatMessageRow = memo(function ChatMessageRow({
               {msg.researchStep || 'Searching the web…'}
             </span>
           </div>
+        )}
+
+        {msg.streaming && msg.researchStep && activeResearchId && (
+          <InlineSteerForm
+            activeResearchId={activeResearchId}
+            steerNotice={steerNotice}
+            onSteer={onSteerResearch}
+          />
         )}
 
         {msg.wakingUp && !msg.content && (
@@ -960,6 +1019,11 @@ export default function App() {
   const [chatMode, setChatMode] = useState('chat') // 'chat' | 'deep_research' | 'study' | 'space'
   const [spaceArtifacts, setSpaceArtifacts] = useState([])
   const [libraryItems, setLibraryItems] = useState([])
+  const [selectedMeetingForView, setSelectedMeetingForView] = useState(null)
+  const [activeResearchId, setActiveResearchId] = useState(null)
+  const [steerNotice, setSteerNotice] = useState('')
+  const [isDragOver, setIsDragOver] = useState(false)
+  const dragDepthRef = useRef(0)
   const [skills, setSkills] = useState(() => loadSkills())
   const [activeSkillId, setActiveSkillId] = useState(null)
   const [scheduledTasks, setScheduledTasks] = useState(() => loadScheduledPrompts())
@@ -2301,6 +2365,10 @@ export default function App() {
         case 'space':
           setActiveView('space')
           break
+        case 'meetings':
+          setSelectedMeetingForView(null)
+          setActiveView('meetings')
+          break
         case 'skills':
           setActiveView('skills')
           break
@@ -2648,9 +2716,7 @@ export default function App() {
     setUploadError('')
   }, [])
 
-  const handleFileSelected = useCallback(async (event) => {
-    const rawFile = event.target.files?.[0]
-    event.target.value = ''
+  const processSelectedFile = useCallback(async (rawFile) => {
     if (!rawFile) return
 
     setUploadError('')
@@ -2727,6 +2793,55 @@ export default function App() {
       setUploadingFileName('')
     }
   }, [])
+
+  const handleFileSelected = useCallback(
+    async (event) => {
+      const rawFile = event.target.files?.[0]
+      event.target.value = ''
+      if (rawFile) await processSelectedFile(rawFile)
+    },
+    [processSelectedFile],
+  )
+
+  const handleDragEnter = useCallback(
+    (e) => {
+      if (!e.dataTransfer?.types?.includes('Files')) return
+      e.preventDefault()
+      dragDepthRef.current += 1
+      setIsDragOver(true)
+    },
+    [],
+  )
+
+  const handleDragOver = useCallback((e) => {
+    if (!e.dataTransfer?.types?.includes('Files')) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'copy'
+  }, [])
+
+  const handleDragLeave = useCallback((e) => {
+    if (!e.dataTransfer?.types?.includes('Files')) return
+    e.preventDefault()
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+    if (dragDepthRef.current === 0) setIsDragOver(false)
+  }, [])
+
+  const handleDrop = useCallback(
+    async (e) => {
+      e.preventDefault()
+      dragDepthRef.current = 0
+      setIsDragOver(false)
+      const files = Array.from(e.dataTransfer?.files || [])
+      if (files.length === 0) return
+      if (activeView !== 'home' && activeView !== 'chat') {
+        setActiveView('home')
+      }
+      for (const file of files.slice(0, 3)) {
+        await processSelectedFile(file)
+      }
+    },
+    [activeView, processSelectedFile],
+  )
 
   const handleModelChange = useCallback(
     (nextModel) => {
@@ -2845,6 +2960,78 @@ export default function App() {
     }
   }, [])
 
+  const handleSaveMeeting = useCallback(async (payload) => {
+    const saved = await saveLibraryItem({
+      ...payload,
+      kind: 'meeting',
+    })
+    if (saved) {
+      setLibraryItems((prev) => [saved, ...prev.filter((i) => i.id !== saved.id)])
+    }
+    return saved
+  }, [])
+
+  const handleOpenMeetingInChat = useCallback(
+    ({ report, transcript }) => {
+      if (!report) return
+      const newChatId = createId()
+      const now = Date.now()
+      const summaryLines = [
+        `Meeting: **${report.title || 'Meeting Notes'}**`,
+        report.summary || '',
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+      const assistantMsg = createMessage('assistant', summaryLines, {
+        blocks: [
+          {
+            type: 'meeting_report',
+            data: { report, transcript: transcript || '' },
+          },
+        ],
+      })
+      setTemporaryChat(false)
+      setActiveChatId(newChatId)
+      setConversations((prev) =>
+        sortConversations([
+          {
+            id: newChatId,
+            title: String(report.title || 'Meeting Notes').slice(0, 60),
+            model,
+            projectId: null,
+            updatedAt: now,
+            messages: [assistantMsg],
+          },
+          ...prev,
+        ]),
+      )
+      setActiveView('chat')
+      setTimeout(() => textareaRef.current?.focus(), 80)
+    },
+    [model],
+  )
+
+  const handleSteerResearch = useCallback(
+    async (instruction) => {
+      if (!activeResearchId) return false
+      try {
+        const res = await fetch(`${API_BASE}/api/research/${encodeURIComponent(activeResearchId)}/steer`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ instruction }),
+        })
+        if (!res.ok) return false
+        hapticSuccess()
+        setSteerNotice('Refinement added to live plan')
+        setTimeout(() => setSteerNotice(''), 3000)
+        return true
+      } catch {
+        return false
+      }
+    },
+    [activeResearchId],
+  )
+
   const handleDeleteLibraryItem = useCallback(async (id) => {
     await deleteLibraryItem(id)
     setLibraryItems((prev) => prev.filter((i) => i.id !== id))
@@ -2857,6 +3044,10 @@ export default function App() {
     setChatMode('chat')
     setImageGenMode(false)
     setWebSearchEnabled(false)
+    if (item.kind === 'meeting' && item.report) {
+      handleOpenMeetingInChat({ report: item.report, transcript: item.transcript || '' })
+      return
+    }
     if (item.kind === 'file' && item.text) {
       setAttachments([
         {
@@ -2891,7 +3082,7 @@ export default function App() {
     }
     setActiveView('home')
     setTimeout(() => textareaRef.current?.focus(), 60)
-  }, [])
+  }, [handleOpenMeetingInChat])
 
   const handleToggleSkillEnabled = useCallback(
     (skillId) => {
@@ -3121,6 +3312,8 @@ export default function App() {
       } finally {
         isSendingRef.current = false
         setIsStreaming(false)
+        setActiveResearchId(null)
+        setSteerNotice('')
       }
     },
     [activeChatId, activeProjectId, conversations, model, temporaryChat, updateAssistantMessage],
@@ -3657,6 +3850,10 @@ export default function App() {
             }
 
             if (parsed?.type === 'tool.started' && parsed?.tool === 'deep_research') {
+              if (parsed.researchId) {
+                setActiveResearchId(parsed.researchId)
+                setSteerNotice('')
+              }
               updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
                 ...msg,
                 researchStep: parsed.step || 'Planning research…',
@@ -3665,6 +3862,7 @@ export default function App() {
             }
 
             if (parsed?.type === 'tool.progress' && parsed?.tool === 'deep_research') {
+              if (parsed.researchId) setActiveResearchId(parsed.researchId)
               updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
                 ...msg,
                 researchStep: parsed.step || 'Searching…',
@@ -3673,6 +3871,7 @@ export default function App() {
             }
 
             if (parsed?.type === 'tool.completed' && parsed?.tool === 'deep_research') {
+              setActiveResearchId(null)
               updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
                 ...msg,
                 researchStep: '',
@@ -3979,6 +4178,8 @@ export default function App() {
         }
         isSendingRef.current = false
         setIsStreaming(false)
+        setActiveResearchId(null)
+        setSteerNotice('')
       }
     },
     [
@@ -4213,8 +4414,48 @@ export default function App() {
     sendMessage(input)
   }
 
+  // Desktop keyboard shortcuts (Ctrl/Cmd+K Search, Ctrl/Cmd+Shift+O New Chat, Ctrl/Cmd+B Sidebar, Esc)
+  useEffect(() => {
+    const handleGlobalShortcuts = (e) => {
+      const mod = e.ctrlKey || e.metaKey
+      const key = String(e.key || '').toLowerCase()
+      const tag = String(e.target?.tagName || '').toLowerCase()
+      const isTypingField = tag === 'input' || tag === 'textarea' || e.target?.isContentEditable
+
+      if (key === 'escape') {
+        dismissTopOverlay()
+        return
+      }
+      if (mod && key === 'k') {
+        e.preventDefault()
+        setActiveView('search')
+        return
+      }
+      if (mod && e.shiftKey && key === 'o') {
+        e.preventDefault()
+        handleNewChat()
+        return
+      }
+      if (mod && key === 'b' && !isTypingField) {
+        e.preventDefault()
+        setDesktopSidebarOpen((prev) => !prev)
+      }
+    }
+    window.addEventListener('keydown', handleGlobalShortcuts)
+    return () => window.removeEventListener('keydown', handleGlobalShortcuts)
+  }, [dismissTopOverlay, handleNewChat])
+
   const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    const isDesktopNonTouch =
+      typeof window !== 'undefined' &&
+      window.innerWidth >= 1024 &&
+      !window.matchMedia?.('(pointer: coarse)').matches
+    if (
+      isDesktopNonTouch &&
+      e.key === 'Enter' &&
+      !e.shiftKey &&
+      !e.nativeEvent.isComposing
+    ) {
       e.preventDefault()
       sendMessage(input)
     }
@@ -4554,8 +4795,28 @@ export default function App() {
   )
 
   return (
-    <div className="relative flex h-[100dvh] w-full max-w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* Collapsible ChatGPT-style Sidebar */}
+    <div
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      className="relative flex h-[100dvh] w-full max-w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+    >
+      {/* Full-viewport desktop drag-and-drop overlay */}
+      {isDragOver && (
+        <div className="pointer-events-none fixed inset-0 z-[9990] flex items-center justify-center bg-[var(--bg-backdrop)] backdrop-blur-sm">
+          <div className="rounded-3xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-8 py-6 text-center">
+            <p className="text-base font-semibold text-[var(--text-primary)]">
+              Drop files or images to attach
+            </p>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
+              PDF, DOCX, CSV, JSON, TXT, or images (max 10 MB)
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Collapsible ChatGPT-style Sidebar (260px docked on lg:) */}
       <ChatSidebar
         conversations={conversations.filter((c) => !c.temporary)}
         activeChatId={activeChatId}
@@ -4570,6 +4831,8 @@ export default function App() {
         onCloseMobile={() => setMobileSidebarOpen(false)}
         onSelectChat={handleSelectChat}
         onNewChat={handleNewChat}
+        onOpenTool={handleOpenTool}
+        onOpenGlobalSearch={() => setActiveView('search')}
         onOpenProjectsView={() => {
           setMobileSidebarOpen(false)
           setActiveView('projects')
@@ -4640,6 +4903,16 @@ export default function App() {
             onToggleFavorite={handleToggleLibraryFavorite}
             onDeleteItem={handleDeleteLibraryItem}
             onUseInChat={handleUseLibraryItemInChat}
+          />
+        ) : activeView === 'meetings' ? (
+          <MeetingsView
+            apiBase={API_BASE}
+            meetings={libraryItems.filter((i) => i.kind === 'meeting')}
+            initialSelectedMeeting={selectedMeetingForView}
+            onBack={() => setActiveView('home')}
+            onSaveMeeting={handleSaveMeeting}
+            onDeleteMeeting={handleDeleteLibraryItem}
+            onOpenInChat={handleOpenMeetingInChat}
           />
         ) : activeView === 'skills' ? (
           <SkillsView
@@ -5102,6 +5375,9 @@ export default function App() {
                       onSaveFlashcardDeck={handleSaveFlashcardDeck}
                       onSwitchVersion={handleSwitchVersion}
                       onSwitchModel={handleOpenModelPicker}
+                      activeResearchId={activeResearchId}
+                      steerNotice={steerNotice}
+                      onSteerResearch={handleSteerResearch}
                     />
                   )
                 })}

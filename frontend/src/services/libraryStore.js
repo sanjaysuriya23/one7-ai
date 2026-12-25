@@ -71,7 +71,7 @@ export async function saveLibraryItem(input) {
   if (!input || !input.kind) return null
   const item = {
     id: input.id || makeId(input.kind),
-    kind: input.kind, // 'file' | 'image' | 'flashcards'
+    kind: input.kind, // 'file' | 'image' | 'flashcards' | 'meeting'
     name: String(input.name || input.title || 'Untitled').trim().slice(0, 120),
     mimeType: String(input.mimeType || '').slice(0, 80),
     text: typeof input.text === 'string' ? input.text : '',
@@ -79,6 +79,9 @@ export async function saveLibraryItem(input) {
     prompt: typeof input.prompt === 'string' ? input.prompt.slice(0, 600) : '',
     dataUrl: typeof input.dataUrl === 'string' ? input.dataUrl : '',
     cards: Array.isArray(input.cards) ? input.cards : [],
+    report: input.report && typeof input.report === 'object' ? input.report : null,
+    transcript: typeof input.transcript === 'string' ? input.transcript : '',
+    durationSec: Number(input.durationSec) || 0,
     dataAnalysisSummary: input.dataAnalysisSummary || null,
     favorite: Boolean(input.favorite),
     createdAt: Number(input.createdAt) || Date.now(),

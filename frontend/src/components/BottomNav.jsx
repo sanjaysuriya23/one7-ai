@@ -13,6 +13,7 @@ import {
   Layers,
   LayoutGrid,
   Microscope,
+  NotebookPen,
   Search,
   Settings,
   Wand2,
@@ -23,6 +24,7 @@ const TOOL_TAB_META = {
   projects: { label: 'Projects', Icon: Folder },
   library: { label: 'Library', Icon: FolderOpen },
   space: { label: 'Space', Icon: Layers },
+  meetings: { label: 'Meetings', Icon: NotebookPen },
   skills: { label: 'Skills', Icon: Wand2 },
   deep_research: { label: 'Research', Icon: Microscope },
   study: { label: 'Study', Icon: BookOpen },
@@ -53,7 +55,7 @@ export default function BottomNav({
   return (
     <nav
       aria-label="Primary navigation"
-      className="shrink-0 border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md"
+      className="shrink-0 border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
     >
       <div className="mx-auto flex h-14 max-w-md items-center justify-around px-3">
         {/* Home */}
@@ -104,6 +106,7 @@ export default function BottomNav({
             (toolId === 'projects' && activeView === 'projects') ||
             (toolId === 'library' && activeView === 'library') ||
             (toolId === 'space' && activeView === 'space') ||
+            (toolId === 'meetings' && activeView === 'meetings') ||
             (toolId === 'skills' && activeView === 'skills') ||
             (toolId === 'scheduled' && activeView === 'scheduled') ||
             (toolId === 'search' && activeView === 'search')

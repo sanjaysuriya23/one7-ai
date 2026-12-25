@@ -6,6 +6,7 @@ import {
   Image as ImageIcon,
   Layers,
   MessageSquare,
+  NotebookPen,
   Search,
   X,
 } from 'lucide-react'
@@ -142,9 +143,11 @@ export default function SearchView({
             subtitle:
               item.kind === 'flashcards'
                 ? `${item.cards?.length || 0} flashcards`
-                : item.kind === 'image'
-                  ? item.prompt || 'Generated image'
-                  : 'File',
+                : item.kind === 'meeting'
+                  ? item.report?.summary || 'Meeting report'
+                  : item.kind === 'image'
+                    ? item.prompt || 'Generated image'
+                    : 'File',
             score: 8,
             payload: item,
           })
@@ -153,6 +156,18 @@ export default function SearchView({
         const nameHit = name.toLowerCase().includes(lowerQuery)
         const promptHit = buildTextSnippet(item.prompt || '', lowerQuery)
         const textHit = buildTextSnippet(item.text || '', lowerQuery)
+        const meetingHit =
+          item.kind === 'meeting'
+            ? buildTextSnippet(
+                [
+                  item.report?.summary || '',
+                  ...(item.report?.keyDecisions || []),
+                  ...(item.report?.actionItems || []).map((a) => `${a.task} ${a.owner}`),
+                  item.transcript || '',
+                ].join(' '),
+                lowerQuery,
+              )
+            : ''
         const cardHit = Array.isArray(item.cards)
           ? item.cards.find(
               (c) =>
@@ -160,12 +175,13 @@ export default function SearchView({
                 String(c?.a || '').toLowerCase().includes(lowerQuery),
             )
           : null
-        if (nameHit || promptHit || textHit || cardHit) {
+        if (nameHit || promptHit || textHit || meetingHit || cardHit) {
           pushResult({
             key: `lib-${item.id}`,
             kind: 'library',
             title: name,
             subtitle:
+              meetingHit ||
               promptHit ||
               textHit ||
               (cardHit ? cardHit.q : item.kind),
@@ -317,7 +333,9 @@ export default function SearchView({
                       : entry.kind === 'library'
                         ? entry.payload?.kind === 'image'
                           ? ImageIcon
-                          : FileText
+                          : entry.payload?.kind === 'meeting'
+                            ? NotebookPen
+                            : FileText
                         : MessageSquare
                 return (
                   <li key={entry.key}>

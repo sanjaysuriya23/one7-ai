@@ -3,6 +3,7 @@ import { ExternalLink, Eye } from 'lucide-react'
 import { parseContentIntoBlocks } from '../features/flashcards/flashcardParser'
 import FlashcardDeckBlock from './FlashcardDeckBlock'
 import MarkdownMessage from './MarkdownMessage'
+import MeetingReportBlock from './MeetingReportBlock'
 
 function CitationListBlock({ sources = [] }) {
   if (!Array.isArray(sources) || sources.length === 0) return null
@@ -112,6 +113,14 @@ function ResultBlockRendererBase({
                 key={key}
                 data={block.data}
                 onPreviewCode={onPreviewCode}
+              />
+            )
+          case 'meeting_report':
+            return (
+              <MeetingReportBlock
+                key={key}
+                report={block.data?.report || block.data}
+                transcript={block.data?.transcript || ''}
               />
             )
           case 'text':

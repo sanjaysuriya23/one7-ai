@@ -1,8 +1,48 @@
+import crypto from "node:crypto";
 import { sanitizeHttpUrl, runWebSearch as defaultRunWebSearch } from "./webSearch.js";
 
 const MAX_SUBQUERIES = 3;
 const MAX_UNIQUE_SOURCES = 9;
 const MAX_SNIPPET_CHARS = 280;
+const RESEARCH_RUN_TTL_MS = 10 * 60 * 1000; // 10-minute safety TTL for Render RAM
+
+// Lightweight in-memory live steering registry (always cleaned up in finally)
+export const activeResearchRuns = new Map();
+
+function pruneExpiredRuns() {
+  const now = Date.now();
+  for (const [id, run] of activeResearchRuns.entries()) {
+    if (now - run.createdAt > RESEARCH_RUN_TTL_MS) {
+      activeResearchRuns.delete(id);
+    }
+  }
+}
+
+export function getActiveResearchRunCount() {
+  pruneExpiredRuns();
+  return activeResearchRuns.size;
+}
+
+export function steerResearchRun(researchId, rawInstruction) {
+  pruneExpiredRuns();
+  const id = String(researchId || "").trim();
+  const run = activeResearchRuns.get(id);
+  if (!run) return null;
+
+  const instruction = String(rawInstruction || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 300);
+  if (!instruction) {
+    const err = new Error("Refinement instruction cannot be empty.");
+    err.status = 400;
+    throw err;
+  }
+
+  run.steeringQueue.push(instruction);
+  run.updatedRequirements.push(instruction);
+  return { ok: true, queuedCount: run.steeringQueue.length };
+}
 
 function fallbackSubqueries(topic) {
   const clean = String(topic || "").replace(/\s+/g, " ").trim().slice(0, 140);
@@ -28,7 +68,7 @@ function parsePlannedQueries(rawText, fallback) {
         if (unique.length >= 2) return unique;
       }
     } catch {
-      // Fall through to line parsing / deterministic fallback
+      // Fall through to deterministic fallback
     }
   }
   return fallback;
@@ -77,7 +117,9 @@ export function deduplicateAndRankSources(
       byUrl.set(key, {
         title: String(src.title || src.domain || normalizedUrl).slice(0, 140),
         url: normalizedUrl,
-        domain: String(src.domain || "").trim() || new URL(normalizedUrl).hostname.replace(/^www\./i, ""),
+        domain:
+          String(src.domain || "").trim() ||
+          new URL(normalizedUrl).hostname.replace(/^www\./i, ""),
         snippet:
           rawSnippet.length > maxSnippetChars
             ? `${rawSnippet.slice(0, maxSnippetChars).trimEnd()}…`
@@ -102,6 +144,7 @@ export function deduplicateAndRankSources(
 export async function runDeepResearch(
   topic,
   {
+    researchId: providedId,
     emit = () => {},
     searchFn = defaultRunWebSearch,
     plannerFn = null,
@@ -111,58 +154,119 @@ export async function runDeepResearch(
 ) {
   const cleanTopic = String(topic || "").replace(/\s+/g, " ").trim().slice(0, 260);
   if (!cleanTopic) {
-    return { subqueries: [], sources: [] };
+    return { researchId: null, subqueries: [], sources: [], updatedRequirements: [] };
   }
 
-  emit({
-    type: "tool.started",
-    tool: "deep_research",
-    step: "Planning research…",
-  });
+  pruneExpiredRuns();
+  const researchId =
+    providedId ||
+    (typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `res-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
 
-  const subqueries = await planResearchSubqueries(cleanTopic, { plannerFn });
-  if (signal?.aborted) {
-    emit({ type: "tool.completed", tool: "deep_research" });
-    return { subqueries, sources: [] };
-  }
+  const runState = {
+    id: researchId,
+    createdAt: Date.now(),
+    steeringQueue: [],
+    updatedRequirements: [],
+  };
+  activeResearchRuns.set(researchId, runState);
 
   const batches = [];
-  for (let i = 0; i < subqueries.length; i += 1) {
-    if (signal?.aborted) break;
-    const subquery = subqueries[i];
+  let subqueries = [];
+
+  const drainSteeringQueue = async () => {
+    if (runState.steeringQueue.length === 0 || signal?.aborted) return;
+    const items = runState.steeringQueue.splice(0, runState.steeringQueue.length);
+    const combinedRefinement = items.join("; ").slice(0, 240);
     emit({
       type: "tool.progress",
       tool: "deep_research",
-      step: `Searching (${i + 1}/${subqueries.length}): ${subquery}`,
+      researchId,
+      step: "Updating plan with your refinement…",
     });
 
     try {
-      const result = await searchFn(subquery, { maxResults: 4 });
+      const refinementQuery = `${cleanTopic} ${combinedRefinement}`.slice(0, 220);
+      const result = await searchFn(refinementQuery, { maxResults: 4 });
       if (Array.isArray(result?.sources) && result.sources.length > 0) {
         batches.push(result.sources);
       }
     } catch {
-      // Keep remaining sub-queries resilient
+      // Keep previously gathered sources intact
     }
-  }
+  };
 
-  const sources = deduplicateAndRankSources(batches, { maxSources });
-
-  if (!signal?.aborted && sources.length > 0) {
+  try {
     emit({
-      type: "citations",
-      sources,
-    });
-  }
-
-  if (!signal?.aborted) {
-    emit({
-      type: "tool.progress",
+      type: "tool.started",
       tool: "deep_research",
-      step: "Synthesizing research report…",
+      researchId,
+      step: "Planning research…",
     });
-  }
 
-  emit({ type: "tool.completed", tool: "deep_research" });
-  return { subqueries, sources };
+    subqueries = await planResearchSubqueries(cleanTopic, { plannerFn });
+    if (signal?.aborted) {
+      return {
+        researchId,
+        subqueries,
+        sources: [],
+        updatedRequirements: [...runState.updatedRequirements],
+      };
+    }
+
+    for (let i = 0; i < subqueries.length; i += 1) {
+      if (signal?.aborted) break;
+      await drainSteeringQueue();
+      if (signal?.aborted) break;
+
+      const subquery = subqueries[i];
+      emit({
+        type: "tool.progress",
+        tool: "deep_research",
+        researchId,
+        step: `Searching (${i + 1}/${subqueries.length}): ${subquery}`,
+      });
+
+      try {
+        const result = await searchFn(subquery, { maxResults: 4 });
+        if (Array.isArray(result?.sources) && result.sources.length > 0) {
+          batches.push(result.sources);
+        }
+      } catch {
+        // Keep remaining sub-queries resilient
+      }
+    }
+
+    // Drain any refinement submitted during the final search
+    await drainSteeringQueue();
+
+    const sources = deduplicateAndRankSources(batches, { maxSources });
+
+    if (!signal?.aborted && sources.length > 0) {
+      emit({
+        type: "citations",
+        sources,
+      });
+    }
+
+    if (!signal?.aborted) {
+      emit({
+        type: "tool.progress",
+        tool: "deep_research",
+        researchId,
+        step: "Synthesizing research report…",
+      });
+    }
+
+    return {
+      researchId,
+      subqueries,
+      sources,
+      updatedRequirements: [...runState.updatedRequirements],
+    };
+  } finally {
+    activeResearchRuns.delete(researchId);
+    emit({ type: "tool.completed", tool: "deep_research", researchId });
+  }
 }

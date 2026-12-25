@@ -9,7 +9,9 @@ import feedbackRouter from "./src/routes/feedback.js";
 import filesRouter from "./src/routes/files.js";
 import healthRouter from "./src/routes/health.js";
 import imagesRouter from "./src/routes/images.js";
+import meetingsRouter from "./src/routes/meetings.js";
 import modelsRouter from "./src/routes/models.js";
+import researchRouter from "./src/routes/research.js";
 import voiceRouter from "./src/routes/voice.js";
 
 const app = express();
@@ -24,6 +26,8 @@ app.use("/api", accountRouter);
 app.use("/api", voiceRouter);
 app.use("/api", filesRouter);
 app.use("/api", imagesRouter);
+app.use("/api", meetingsRouter);
+app.use("/api", researchRouter);
 app.use("/api", feedbackRouter);
 app.use("/api", chatRouter);
 

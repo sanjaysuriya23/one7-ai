@@ -7,16 +7,21 @@ import {
   ChevronRight,
   Download,
   Folder,
+  FolderOpen,
   FolderPlus,
+  Layers,
   Loader2,
   LogIn,
   MessageSquare,
+  NotebookPen,
   Pencil,
   Search,
   Settings,
   SquarePen,
   Trash2,
+  Wand2,
   X,
+  Clock,
 } from 'lucide-react'
 import { hapticLight, hapticWarning } from '../services/nativeBridge'
 
@@ -72,6 +77,8 @@ export default function ChatSidebar({
   onCloseMobile,
   onSelectChat,
   onNewChat,
+  onOpenTool,
+  onOpenGlobalSearch,
   onOpenProjectsView,
   onOpenNewProject,
   onEditProject,
@@ -287,7 +294,7 @@ export default function ChatSidebar({
   const avatarLetter = profileLabel ? profileLabel[0].toUpperCase() : 'O'
 
   const sidebarContent = (
-    <div className="flex h-full w-72 max-w-full shrink-0 flex-col bg-[var(--bg-sidebar)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-[var(--text-primary)]">
+    <div className="flex h-full w-72 lg:w-[260px] max-w-full shrink-0 flex-col bg-[var(--bg-sidebar)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-[var(--text-primary)]">
       {/* ChatGPT-style top Search bar + New Chat compose icon */}
       <div className="flex shrink-0 items-center gap-2 px-3 pt-3 pb-2">
         <div className="relative min-w-0 flex-1">
@@ -343,8 +350,24 @@ export default function ChatSidebar({
         aria-label="Saved conversations"
         className="flex-1 overflow-y-auto px-2.5 pt-1 pb-4"
       >
-        {/* Projects shortcut */}
+        {/* Compact navigation shortcuts (Projects, Library, Space, Meetings, Skills, Scheduled) */}
         <div className="mb-3 space-y-0.5">
+          {onOpenGlobalSearch && (
+            <button
+              type="button"
+              onClick={() => {
+                hapticLight()
+                onOpenGlobalSearch()
+              }}
+              className="hidden lg:flex w-full items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-left text-[13px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            >
+              <span className="flex items-center gap-2.5">
+                <Search className="h-3.5 w-3.5 shrink-0" strokeWidth={1.7} />
+                <span>Global Search</span>
+              </span>
+              <span className="font-mono text-[10px] opacity-60">Ctrl K</span>
+            </button>
+          )}
           <div className="flex items-center justify-between gap-1">
             <button
               type="button"
@@ -367,6 +390,30 @@ export default function ChatSidebar({
               <FolderPlus className="h-4 w-4" strokeWidth={1.6} />
             </button>
           </div>
+          {onOpenTool && (
+            <div className="hidden lg:block space-y-0.5">
+              {[
+                { id: 'library', label: 'Library', Icon: FolderOpen },
+                { id: 'space', label: 'Space', Icon: Layers },
+                { id: 'meetings', label: 'Meetings', Icon: NotebookPen },
+                { id: 'skills', label: 'Skills', Icon: Wand2 },
+                { id: 'scheduled', label: 'Scheduled', Icon: Clock },
+              ].map(({ id, label, Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    hapticLight()
+                    onOpenTool(id)
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-1.5 text-left text-[13.5px] font-normal text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
+                >
+                  <Icon className="h-4 w-4 shrink-0 text-[var(--text-muted)]" strokeWidth={1.65} />
+                  <span className="truncate">{label}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           {projects.slice(0, 4).map((proj) => {
             const isSelected = proj.id === activeProjectId
@@ -526,14 +573,14 @@ export default function ChatSidebar({
 
   return (
     <>
-      {/* Desktop collapsible sidebar */}
+      {/* Desktop collapsible sidebar (260px on lg:) */}
       <aside
         aria-hidden={!desktopOpen}
         className={`relative z-20 hidden h-full shrink-0 overflow-hidden border-[var(--border-hairline)] transition-[width] duration-200 ease-out md:block ${
-          desktopOpen ? 'w-72 border-r' : 'w-0 border-r-0'
+          desktopOpen ? 'w-72 lg:w-[260px] border-r' : 'w-0 border-r-0'
         }`}
       >
-        <div className={desktopOpen ? 'h-full w-72' : 'pointer-events-none h-full w-72'}>
+        <div className={desktopOpen ? 'h-full w-72 lg:w-[260px]' : 'pointer-events-none h-full w-72 lg:w-[260px]'}>
           {sidebarContent}
         </div>
       </aside>
