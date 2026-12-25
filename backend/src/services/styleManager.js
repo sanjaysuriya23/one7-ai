@@ -1,5 +1,23 @@
 import { analyzeLanguageMessage } from "./languageMirror.js";
 
+export const DEFAULT_CHARACTERISTICS = Object.freeze({
+  personality: "default",
+  warmth: "medium",
+  enthusiasm: "low",
+  response_length: "balanced",
+  formatting: "clean",
+  emoji_usage: "low",
+});
+
+export const ALLOWED_CHARACTERISTICS = Object.freeze({
+  personality: new Set(["default", "friendly", "direct", "mentor"]),
+  warmth: new Set(["low", "medium", "high"]),
+  enthusiasm: new Set(["low", "medium", "high"]),
+  response_length: new Set(["concise", "balanced", "detailed"]),
+  formatting: new Set(["clean", "structured", "minimal"]),
+  emoji_usage: new Set(["none", "low", "medium"]),
+});
+
 export const DEFAULT_STYLE_PROFILE = Object.freeze({
   language_mode: "auto",
   preferred_language: "auto",
@@ -9,7 +27,7 @@ export const DEFAULT_STYLE_PROFILE = Object.freeze({
   explanation_style: "step_by_step",
   technical_terms: "english",
   code_switching: true,
-  emoji_usage: "low",
+  ...DEFAULT_CHARACTERISTICS,
 });
 
 const ALLOWED_LANG_PREFS = new Set([
@@ -42,6 +60,26 @@ function scriptForLanguage(lang) {
   }
 }
 
+export function normalizeCharacteristics(raw) {
+  const result = { ...DEFAULT_CHARACTERISTICS };
+  if (!raw || typeof raw !== "object") return result;
+
+  const source =
+    raw.characteristics && typeof raw.characteristics === "object"
+      ? { ...raw.characteristics, ...raw }
+      : raw;
+
+  for (const [key, allowed] of Object.entries(ALLOWED_CHARACTERISTICS)) {
+    if (typeof source[key] === "string") {
+      const normalized = source[key].trim().toLowerCase();
+      if (allowed.has(normalized)) {
+        result[key] = normalized;
+      }
+    }
+  }
+  return result;
+}
+
 export function resolveConversationStyle({
   latestMessage = "",
   history = [],
@@ -66,7 +104,9 @@ export function resolveConversationStyle({
     }
   }
 
-  // 2. Apply explicit Settings preferences if provided
+  let explicitEmojiOverride = false;
+
+  // 2. Apply explicit Settings preferences (including model-independent characteristics)
   if (userStylePrefs && typeof userStylePrefs === "object") {
     const rawLang = String(
       userStylePrefs.language_mode || userStylePrefs.language || "auto"
@@ -84,8 +124,25 @@ export function resolveConversationStyle({
     const rawTone = String(userStylePrefs.tone || "").trim().toLowerCase();
     if (ALLOWED_TONES.has(rawTone)) {
       style.tone = rawTone;
-      style.formality = rawTone === "formal" ? "formal" : rawTone === "balanced" ? "neutral" : "casual";
+      style.formality =
+        rawTone === "formal"
+          ? "formal"
+          : rawTone === "balanced"
+            ? "neutral"
+            : "casual";
     }
+
+    const chars = normalizeCharacteristics(userStylePrefs);
+    Object.assign(style, chars);
+    const charSource =
+      userStylePrefs.characteristics && typeof userStylePrefs.characteristics === "object"
+        ? { ...userStylePrefs.characteristics, ...userStylePrefs }
+        : userStylePrefs;
+    explicitEmojiOverride =
+      typeof charSource.emoji_usage === "string" &&
+      ALLOWED_CHARACTERISTICS.emoji_usage.has(
+        charSource.emoji_usage.trim().toLowerCase()
+      );
   }
 
   // 3. Per-turn resolution priority:
@@ -104,13 +161,13 @@ export function resolveConversationStyle({
     style.override_applied = false;
   }
 
-  // Adjust tone/formality per intent without overwriting explicit formal preference
+  // Adjust tone/formality per intent without overwriting explicit user emoji choice
   if (analysis.intent === "formal") {
     style.formality = "formal";
-    style.emoji_usage = "none";
+    if (!explicitEmojiOverride) style.emoji_usage = "none";
   } else if (analysis.intent === "academic") {
     style.explanation_style = "step_by_step";
-    style.emoji_usage = "none";
+    if (!explicitEmojiOverride) style.emoji_usage = "none";
   } else if (analysis.intent === "technical") {
     style.technical_terms = "english";
     style.explanation_style = "direct_with_example";

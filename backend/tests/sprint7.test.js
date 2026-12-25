@@ -127,8 +127,8 @@ describe("studyMode — Socratic tutor & slash commands", () => {
     assert.ok(quizDir.includes("Do NOT reveal all answers right away"));
 
     const flashDir = buildStudyModeDirective({ message: "/flashcards SQL Joins" });
-    assert.ok(flashDir.includes("```html"));
-    assert.ok(flashDir.includes("flashcard"));
+    assert.ok(flashDir.includes("```one7-flashcards"));
+    assert.ok(flashDir.toLowerCase().includes("flashcard"));
 
     const socraticDir = buildStudyModeDirective({ message: "Teach me Big O" });
     assert.ok(socraticDir.includes("ONE small, digestible step"));

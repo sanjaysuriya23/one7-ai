@@ -6,6 +6,7 @@ import {
   Check,
   ChevronRight,
   Database,
+  Download,
   ExternalLink,
   Info,
   Loader2,
@@ -38,6 +39,70 @@ const STYLE_TONE_OPTIONS = [
   { id: 'casual', label: 'Casual' },
   { id: 'balanced', label: 'Balanced' },
   { id: 'formal', label: 'Formal' },
+]
+
+const CHARACTERISTIC_GROUPS = [
+  {
+    key: 'personality',
+    label: 'Personality',
+    defaultValue: 'default',
+    options: [
+      { id: 'default', label: 'Default' },
+      { id: 'friendly', label: 'Friendly' },
+      { id: 'direct', label: 'Direct' },
+      { id: 'mentor', label: 'Mentor' },
+    ],
+  },
+  {
+    key: 'warmth',
+    label: 'Warmth',
+    defaultValue: 'medium',
+    options: [
+      { id: 'low', label: 'Low' },
+      { id: 'medium', label: 'Medium' },
+      { id: 'high', label: 'High' },
+    ],
+  },
+  {
+    key: 'enthusiasm',
+    label: 'Enthusiasm',
+    defaultValue: 'low',
+    options: [
+      { id: 'low', label: 'Low' },
+      { id: 'medium', label: 'Medium' },
+      { id: 'high', label: 'High' },
+    ],
+  },
+  {
+    key: 'response_length',
+    label: 'Length',
+    defaultValue: 'balanced',
+    options: [
+      { id: 'concise', label: 'Concise' },
+      { id: 'balanced', label: 'Balanced' },
+      { id: 'detailed', label: 'Detailed' },
+    ],
+  },
+  {
+    key: 'formatting',
+    label: 'Formatting',
+    defaultValue: 'clean',
+    options: [
+      { id: 'clean', label: 'Clean' },
+      { id: 'structured', label: 'Structured' },
+      { id: 'minimal', label: 'Minimal' },
+    ],
+  },
+  {
+    key: 'emoji_usage',
+    label: 'Emoji',
+    defaultValue: 'low',
+    options: [
+      { id: 'none', label: 'None' },
+      { id: 'low', label: 'Low' },
+      { id: 'medium', label: 'Medium' },
+    ],
+  },
 ]
 
 const PAGE_TITLES = {
@@ -192,6 +257,7 @@ export default function SettingsModal({
   onUpdateMemory,
   onDeleteMemory,
   onSelectAgent,
+  onExportAllData,
   onClearAllChats,
   onOpenAuth,
   onSignOut,
@@ -200,6 +266,8 @@ export default function SettingsModal({
   deleteConfirmOpenExternal,
 }) {
   const [confirmingClear, setConfirmingClear] = useState(false)
+  const [exportingData, setExportingData] = useState(false)
+  const [exportDone, setExportDone] = useState(false)
   const [showDeleteConfirmInternal, setShowDeleteConfirmInternal] = useState(false)
   const [deletePhrase, setDeletePhrase] = useState('')
   const [deletingAccount, setDeletingAccount] = useState(false)
@@ -524,6 +592,50 @@ export default function SettingsModal({
                     })}
                   </div>
                 </div>
+
+                {/* Characteristics (model-independent across Groq / Gemini / OpenRouter) */}
+                <div className="space-y-3.5 border-t border-[var(--border-hairline)] pt-4">
+                  <p className="text-[11px] font-medium tracking-[0.08em] text-[var(--text-muted)] uppercase">
+                    Characteristics
+                  </p>
+                  {CHARACTERISTIC_GROUPS.map((group) => {
+                    const currentVal = stylePrefs?.[group.key] || group.defaultValue
+                    const colsClass =
+                      group.options.length === 4 ? 'grid-cols-4' : 'grid-cols-3'
+                    return (
+                      <div key={group.key}>
+                        <p className="mb-1.5 text-[13.5px] font-medium text-[var(--text-primary)]">
+                          {group.label}
+                        </p>
+                        <div className={`grid ${colsClass} gap-1 rounded-full bg-[var(--bg-surface)] p-1`}>
+                          {group.options.map((opt) => {
+                            const active = currentVal === opt.id
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  hapticLight()
+                                  onChangeStylePrefs?.({
+                                    ...stylePrefs,
+                                    [group.key]: opt.id,
+                                  })
+                                }}
+                                className={`h-8 rounded-full text-xs font-medium transition ${
+                                  active
+                                    ? 'bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)]'
+                                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
               </div>
 
               <div className="border-t border-[var(--border-hairline)] pt-6">
@@ -578,6 +690,49 @@ export default function SettingsModal({
 
           {subPage === 'data' && (
             <div className="divide-y divide-[var(--border-hairline)]">
+              {onExportAllData && (
+                <div className="py-4">
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <p className="text-[15px] font-medium text-[var(--text-primary)]">
+                        Export all data
+                      </p>
+                      <p className="mt-0.5 text-[13px] text-[var(--text-muted)]">
+                        Download chats, projects, memories, skills &amp; Space metadata (.json)
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={exportingData}
+                      onClick={async () => {
+                        hapticLight()
+                        setExportingData(true)
+                        setExportDone(false)
+                        try {
+                          const ok = await onExportAllData()
+                          if (ok) {
+                            setExportDone(true)
+                            setTimeout(() => setExportDone(false), 2200)
+                          }
+                        } finally {
+                          setExportingData(false)
+                        }
+                      }}
+                      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-4 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)] disabled:opacity-45"
+                    >
+                      {exportingData ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : exportDone ? (
+                        <Check className="h-3.5 w-3.5" />
+                      ) : (
+                        <Download className="h-3.5 w-3.5" />
+                      )}
+                      <span>{exportDone ? 'Exported' : 'Export'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="py-4">
                 <div className="flex items-center justify-between gap-4">
                   <div>

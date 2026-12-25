@@ -73,6 +73,65 @@ function buildProportionalityInstruction(style, analysis) {
   return lines.join("\n");
 }
 
+function buildCharacteristicsInstruction(style) {
+  if (!style || typeof style !== "object") return "";
+
+  const lines = ["Assistant characteristics (keep consistent across all models):"];
+
+  const personalityMap = {
+    default: "Balanced, clear, and adaptable.",
+    friendly: "Approachable, conversational, and encouraging.",
+    direct: "Straight to the point, crisp, and no filler.",
+    mentor: "Patient, thoughtful coach who builds understanding step by step.",
+  };
+  const warmthMap = {
+    low: "Keep tone objective and matter-of-fact.",
+    medium: "Maintain polite, grounded warmth.",
+    high: "Be notably warm, supportive, and reassuring.",
+  };
+  const enthusiasmMap = {
+    low: "Keep energy calm and understated.",
+    medium: "Show measured, natural energy.",
+    high: "Show upbeat, motivating energy without sounding fake.",
+  };
+  const lengthMap = {
+    concise: "Keep answers brief and tight — favor key points over long prose.",
+    balanced: "Match answer length naturally to the complexity of the question.",
+    detailed: "Provide thorough, well-explained depth with helpful examples and caveats.",
+  };
+  const formattingMap = {
+    clean: "Use clean readable paragraphs with light structure where helpful.",
+    structured: "Organize answers with crisp headings, bullet points, and tables when useful.",
+    minimal: "Prefer minimal plain prose with very few headings or lists.",
+  };
+  const emojiMap = {
+    none: "Do NOT use emojis anywhere in your response.",
+    low: "Use emojis sparingly (0–1 subtle emoji only when naturally fitting).",
+    medium: "Use tasteful emojis occasionally to add warmth and readability.",
+  };
+
+  if (personalityMap[style.personality]) {
+    lines.push(`- Personality (${style.personality}): ${personalityMap[style.personality]}`);
+  }
+  if (warmthMap[style.warmth]) {
+    lines.push(`- Warmth (${style.warmth}): ${warmthMap[style.warmth]}`);
+  }
+  if (enthusiasmMap[style.enthusiasm]) {
+    lines.push(`- Enthusiasm (${style.enthusiasm}): ${enthusiasmMap[style.enthusiasm]}`);
+  }
+  if (lengthMap[style.response_length]) {
+    lines.push(`- Length (${style.response_length}): ${lengthMap[style.response_length]}`);
+  }
+  if (formattingMap[style.formatting]) {
+    lines.push(`- Formatting (${style.formatting}): ${formattingMap[style.formatting]}`);
+  }
+  if (emojiMap[style.emoji_usage]) {
+    lines.push(`- Emoji (${style.emoji_usage}): ${emojiMap[style.emoji_usage]}`);
+  }
+
+  return lines.length > 1 ? lines.join("\n") : "";
+}
+
 export function buildReplySystemPrompt({
   istDateTime = "",
   style,
@@ -89,6 +148,8 @@ export function buildReplySystemPrompt({
   if (istDateTime) sections.push(`Current date and time: ${istDateTime}`);
   sections.push(buildLanguageInstruction(style));
   sections.push(buildProportionalityInstruction(style, analysis));
+  const characteristicsBlock = buildCharacteristicsInstruction(style);
+  if (characteristicsBlock) sections.push(characteristicsBlock);
   if (Array.isArray(extraDirectives)) {
     for (const dir of extraDirectives) {
       if (dir && typeof dir === "string" && dir.trim()) {

@@ -10,6 +10,7 @@ import {
   BookOpen,
   Check,
   ChevronLeft,
+  ChevronRight,
   CircleDashed,
   Clock,
   Code2,
@@ -39,6 +40,7 @@ import {
   ThumbsUp,
   Trash2,
   Volume2,
+  Wand2,
   X,
 } from 'lucide-react'
 import AttachmentSheet from './components/AttachmentSheet'
@@ -46,16 +48,29 @@ import AuthModal from './components/AuthModal'
 import BottomNav from './components/BottomNav'
 import CanvasPreviewModal from './components/CanvasPreviewModal'
 import ChatSidebar from './components/ChatSidebar'
+import LibraryView from './components/LibraryView'
 import LiveVoiceOverlay from './components/LiveVoiceOverlay'
-import MarkdownMessage from './components/MarkdownMessage'
 import ModelPicker from './components/ModelPicker'
 import MoreView from './components/MoreView'
 import ProjectsView from './components/ProjectsView'
+import ResultBlockRenderer from './components/ResultBlockRenderer'
 import ScheduledView from './components/ScheduledView'
 import SearchView from './components/SearchView'
 import SettingsModal from './components/SettingsModal'
+import SkillsView from './components/SkillsView'
 import SpaceView from './components/SpaceView'
 import { analyzeDataFile } from './features/analysis/dataAnalyzer'
+import {
+  createSkill,
+  loadSkills,
+  saveSkills,
+} from './features/skills/skillsStore'
+import {
+  deleteLibraryItem,
+  listLibraryItems,
+  saveLibraryItem,
+  toggleLibraryFavorite,
+} from './services/libraryStore'
 import {
   deleteSpaceArtifact,
   listSpaceArtifacts,
@@ -207,7 +222,7 @@ async function compressImageIfNeeded(file) {
   })
 }
 
-const APP_BUILD = '2026.12.25-r7'
+const APP_BUILD = '2026.12.25-r8'
 const THEME_STORAGE_KEY = 'one7_ai_theme_v1'
 const PINNED_TOOLS_STORAGE_KEY = 'one7_ai_pinned_tools_v1'
 const STYLE_PREFS_STORAGE_KEY = 'one7_ai_style_prefs_v1'
@@ -226,6 +241,12 @@ function loadAutoListen() {
 const DEFAULT_STYLE_PREFS = {
   language_mode: 'auto',
   tone: 'casual',
+  personality: 'default',
+  warmth: 'medium',
+  enthusiasm: 'low',
+  response_length: 'balanced',
+  formatting: 'clean',
+  emoji_usage: 'low',
 }
 
 function loadStylePrefs() {
@@ -236,6 +257,13 @@ function loadStylePrefs() {
     return {
       language_mode: typeof parsed?.language_mode === 'string' ? parsed.language_mode : 'auto',
       tone: typeof parsed?.tone === 'string' ? parsed.tone : 'casual',
+      personality: typeof parsed?.personality === 'string' ? parsed.personality : 'default',
+      warmth: typeof parsed?.warmth === 'string' ? parsed.warmth : 'medium',
+      enthusiasm: typeof parsed?.enthusiasm === 'string' ? parsed.enthusiasm : 'low',
+      response_length:
+        typeof parsed?.response_length === 'string' ? parsed.response_length : 'balanced',
+      formatting: typeof parsed?.formatting === 'string' ? parsed.formatting : 'clean',
+      emoji_usage: typeof parsed?.emoji_usage === 'string' ? parsed.emoji_usage : 'low',
     }
   } catch {
     return DEFAULT_STYLE_PREFS
@@ -307,10 +335,21 @@ const ChatMessageRow = memo(function ChatMessageRow({
   onRemember,
   onPreviewCode,
   onSaveGeneratedImage,
+  onSaveFlashcardDeck,
+  onSwitchVersion,
   onSwitchModel,
 }) {
   const [isEditing, setIsEditing] = useState(false)
   const [editDraft, setEditDraft] = useState('')
+  const versionList = Array.isArray(msg.versions) ? msg.versions : []
+  const versionCount = versionList.length
+  const activeVersionIdx =
+    versionCount > 0
+      ? Math.min(
+          Math.max(0, Number.isInteger(msg.activeVersionIndex) ? msg.activeVersionIndex : versionCount - 1),
+          versionCount - 1,
+        )
+      : 0
 
   const startEdit = () => {
     setEditDraft(msg.content || '')
@@ -407,6 +446,31 @@ const ChatMessageRow = memo(function ChatMessageRow({
         </div>
         {!isStreaming && (
           <div className="mt-1 flex flex-wrap items-center justify-end gap-1 opacity-70 transition md:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100">
+            {versionCount > 1 && (
+              <div className="mr-1 inline-flex items-center gap-0.5 rounded-full bg-[var(--bg-surface)] px-1 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
+                <button
+                  type="button"
+                  disabled={activeVersionIdx <= 0}
+                  onClick={() => onSwitchVersion?.(msg.id, -1)}
+                  aria-label="Previous version"
+                  className="inline-flex h-5 w-5 items-center justify-center rounded-full transition hover:text-[var(--text-primary)] disabled:opacity-30"
+                >
+                  <ChevronLeft className="h-3 w-3" />
+                </button>
+                <span className="px-0.5 tabular-nums">
+                  {activeVersionIdx + 1} / {versionCount}
+                </span>
+                <button
+                  type="button"
+                  disabled={activeVersionIdx >= versionCount - 1}
+                  onClick={() => onSwitchVersion?.(msg.id, 1)}
+                  aria-label="Next version"
+                  className="inline-flex h-5 w-5 items-center justify-center rounded-full transition hover:text-[var(--text-primary)] disabled:opacity-30"
+                >
+                  <ChevronRight className="h-3 w-3" />
+                </button>
+              </div>
+            )}
             {!isTemporary && msg.content && (
               <button
                 type="button"
@@ -556,10 +620,12 @@ const ChatMessageRow = memo(function ChatMessageRow({
         )}
 
         <div className="block w-full max-w-full overflow-hidden">
-          <MarkdownMessage
+          <ResultBlockRenderer
+            blocks={msg.blocks}
             content={msg.content}
             streaming={Boolean(msg.streaming)}
             onPreviewCode={onPreviewCode}
+            onSaveFlashcardDeck={onSaveFlashcardDeck}
           />
         </div>
 
@@ -609,6 +675,31 @@ const ChatMessageRow = memo(function ChatMessageRow({
 
         {!msg.streaming && msg.content && (
           <div className="mt-2 flex flex-wrap items-center gap-0.5 text-[var(--text-muted)]">
+            {versionCount > 1 && (
+              <div className="mr-1.5 inline-flex items-center gap-0.5 rounded-full bg-[var(--bg-surface)] px-1 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
+                <button
+                  type="button"
+                  disabled={activeVersionIdx <= 0}
+                  onClick={() => onSwitchVersion?.(msg.id, -1)}
+                  aria-label="Previous version"
+                  className="inline-flex h-5 w-5 items-center justify-center rounded-full transition hover:text-[var(--text-primary)] disabled:opacity-30"
+                >
+                  <ChevronLeft className="h-3 w-3" />
+                </button>
+                <span className="px-0.5 tabular-nums">
+                  {activeVersionIdx + 1} / {versionCount}
+                </span>
+                <button
+                  type="button"
+                  disabled={activeVersionIdx >= versionCount - 1}
+                  onClick={() => onSwitchVersion?.(msg.id, 1)}
+                  aria-label="Next version"
+                  className="inline-flex h-5 w-5 items-center justify-center rounded-full transition hover:text-[var(--text-primary)] disabled:opacity-30"
+                >
+                  <ChevronRight className="h-3 w-3" />
+                </button>
+              </div>
+            )}
             <button
               type="button"
               onClick={() => onCopy(msg.id, msg.content)}
@@ -846,7 +937,7 @@ export default function App() {
     }))
   })
   const [activeChatId, setActiveChatId] = useState(null)
-  const [activeView, setActiveView] = useState('home') // 'home' | 'chat' | 'more' | 'projects' | 'search'
+  const [activeView, setActiveView] = useState('home') // 'home' | 'chat' | 'more' | 'projects' | 'search' | 'space' | 'scheduled' | 'library' | 'skills'
   const [theme, setTheme] = useState(() => loadTheme())
   const [stylePrefs, setStylePrefs] = useState(() => loadStylePrefs())
   const [pinnedTools, setPinnedTools] = useState(() => loadPinnedTools())
@@ -868,11 +959,15 @@ export default function App() {
   const [imageGenMode, setImageGenMode] = useState(false)
   const [chatMode, setChatMode] = useState('chat') // 'chat' | 'deep_research' | 'study' | 'space'
   const [spaceArtifacts, setSpaceArtifacts] = useState([])
+  const [libraryItems, setLibraryItems] = useState([])
+  const [skills, setSkills] = useState(() => loadSkills())
+  const [activeSkillId, setActiveSkillId] = useState(null)
   const [scheduledTasks, setScheduledTasks] = useState(() => loadScheduledPrompts())
   const [duePromptBanner, setDuePromptBanner] = useState(
     () => findDueScheduledPrompts(loadScheduledPrompts())[0] || null,
   )
   const [temporaryChat, setTemporaryChat] = useState(false)
+  const [temporaryPersonalization, setTemporaryPersonalization] = useState(false)
   const [canvasPreview, setCanvasPreview] = useState({ open: false, language: 'html', code: '' })
   const [dismissedMemoryIds, setDismissedMemoryIds] = useState(() => new Set())
   const [savedMemoryIds, setSavedMemoryIds] = useState(() => new Set())
@@ -1912,16 +2007,24 @@ export default function App() {
     }
   }, [stylePrefs])
 
-  // Load saved Space artifacts from IndexedDB
+  // Load saved Space artifacts & persistent Library from IndexedDB
   useEffect(() => {
     let active = true
     listSpaceArtifacts().then((items) => {
       if (active) setSpaceArtifacts(items)
     })
+    listLibraryItems().then((items) => {
+      if (active) setLibraryItems(items)
+    })
     return () => {
       active = false
     }
   }, [])
+
+  // Persist reusable skills to localStorage
+  useEffect(() => {
+    saveSkills(skills)
+  }, [skills])
 
   // Persist scheduled prompts & surface any due reminder on app open
   useEffect(() => {
@@ -2192,8 +2295,14 @@ export default function App() {
         case 'projects':
           setActiveView('projects')
           break
+        case 'library':
+          setActiveView('library')
+          break
         case 'space':
           setActiveView('space')
+          break
+        case 'skills':
+          setActiveView('skills')
           break
         case 'deep_research':
           clearTemporaryIfAny()
@@ -2717,6 +2826,140 @@ export default function App() {
     setSpaceArtifacts((prev) => prev.filter((item) => item.id !== id))
   }, [])
 
+  const handleSaveFlashcardDeck = useCallback(async ({ title, cards }) => {
+    const saved = await saveLibraryItem({
+      kind: 'flashcards',
+      name: title || 'Flashcards',
+      cards,
+    })
+    if (saved) {
+      setLibraryItems((prev) => [saved, ...prev.filter((i) => i.id !== saved.id)])
+    }
+    return saved
+  }, [])
+
+  const handleToggleLibraryFavorite = useCallback(async (id) => {
+    const updated = await toggleLibraryFavorite(id)
+    if (updated) {
+      setLibraryItems((prev) => prev.map((i) => (i.id === id ? updated : i)))
+    }
+  }, [])
+
+  const handleDeleteLibraryItem = useCallback(async (id) => {
+    await deleteLibraryItem(id)
+    setLibraryItems((prev) => prev.filter((i) => i.id !== id))
+  }, [])
+
+  const handleUseLibraryItemInChat = useCallback((item) => {
+    if (!item) return
+    setTemporaryChat(false)
+    setActiveChatId(null)
+    setChatMode('chat')
+    setImageGenMode(false)
+    setWebSearchEnabled(false)
+    if (item.kind === 'file' && item.text) {
+      setAttachments([
+        {
+          id: createId(),
+          type: 'document',
+          name: item.name,
+          size: item.size || item.text.length,
+          mimeType: item.mimeType || 'text/plain',
+          text: item.text,
+          charCount: item.text.length,
+          ...(item.dataAnalysisSummary ? { dataAnalysisSummary: item.dataAnalysisSummary } : {}),
+        },
+      ])
+      setInput('')
+    } else if (item.kind === 'image' && item.dataUrl) {
+      setAttachments([
+        {
+          id: createId(),
+          type: 'image',
+          name: item.name || 'image.png',
+          size: item.size || 0,
+          mimeType: item.mimeType || 'image/png',
+          dataUrl: item.dataUrl,
+        },
+      ])
+      setInput('')
+    } else if (item.kind === 'flashcards') {
+      const deckSummary = (item.cards || [])
+        .map((c, idx) => `${idx + 1}. Q: ${c.q} | A: ${c.a}`)
+        .join('\n')
+      setInput(`Quiz me using my "${item.name}" flashcard deck:\n${deckSummary}`)
+    }
+    setActiveView('home')
+    setTimeout(() => textareaRef.current?.focus(), 60)
+  }, [])
+
+  const handleToggleSkillEnabled = useCallback(
+    (skillId) => {
+      setSkills((prev) =>
+        prev.map((s) => (s.id === skillId ? { ...s, enabled: !s.enabled } : s)),
+      )
+      if (activeSkillId === skillId) setActiveSkillId(null)
+    },
+    [activeSkillId],
+  )
+
+  const handleCreateSkill = useCallback((payload) => {
+    const created = createSkill(payload)
+    setSkills((prev) => [created, ...prev])
+  }, [])
+
+  const handleUpdateSkill = useCallback((skillId, updates) => {
+    setSkills((prev) =>
+      prev.map((s) => (s.id === skillId ? { ...s, ...updates } : s)),
+    )
+  }, [])
+
+  const handleDeleteSkill = useCallback(
+    (skillId) => {
+      setSkills((prev) => prev.filter((s) => s.id !== skillId))
+      if (activeSkillId === skillId) setActiveSkillId(null)
+    },
+    [activeSkillId],
+  )
+
+  const handleActivateSkill = useCallback((skill) => {
+    setActiveSkillId(skill ? skill.id : null)
+    if (skill) {
+      setActiveView('home')
+      setTimeout(() => textareaRef.current?.focus(), 60)
+    }
+  }, [])
+
+  const handleExportAllData = useCallback(async () => {
+    const today = new Date().toISOString().slice(0, 10)
+    const payload = {
+      app: 'ONE7 AI',
+      build: APP_BUILD,
+      exportedAt: new Date().toISOString(),
+      conversations: conversations.filter((c) => !c.temporary),
+      projects,
+      memories,
+      skills,
+      spaceArtifacts: spaceArtifacts.map(({ id, title, type, language, createdAt }) => ({
+        id,
+        title,
+        type,
+        language,
+        createdAt,
+      })),
+    }
+    const res = await exportConversationFile(
+      `one7-ai-backup-${today}.json`,
+      JSON.stringify(payload, null, 2),
+      'application/json;charset=utf-8',
+    )
+    if (res?.exported) {
+      hapticSuccess()
+      return true
+    }
+    return false
+  }, [conversations, projects, memories, skills, spaceArtifacts])
+
   const handleAddScheduledTask = useCallback(async ({ time, repeat, prompt, title }) => {
     const task = {
       id: createId(),
@@ -2839,6 +3082,19 @@ export default function App() {
         }
 
         hapticSuccess()
+        if (!isTemp) {
+          saveLibraryItem({
+            kind: 'image',
+            name: prompt.slice(0, 60) || 'Generated image',
+            prompt,
+            dataUrl: data.dataUrl,
+            mimeType: data.mimeType || 'image/png',
+          }).then((saved) => {
+            if (saved) {
+              setLibraryItems((prev) => [saved, ...prev.filter((i) => i.id !== saved.id)])
+            }
+          })
+        }
         updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
           ...msg,
           streaming: false,
@@ -2982,6 +3238,20 @@ export default function App() {
         const merged = await saveChatDocs(targetChatId, newDocs)
         chatDocsRef.current.set(targetChatId, merged)
         setLoadedChatDocs({ chatId: targetChatId, docs: merged })
+        for (const docItem of newDocs) {
+          saveLibraryItem({
+            kind: 'file',
+            name: docItem.name,
+            mimeType: docItem.mimeType || '',
+            text: docItem.text,
+            size: docItem.size || docItem.text.length,
+            dataAnalysisSummary: docItem.dataAnalysisSummary || null,
+          }).then((saved) => {
+            if (saved) {
+              setLibraryItems((prev) => [saved, ...prev.filter((i) => i.id !== saved.id)])
+            }
+          })
+        }
       }
 
       // 5-hour rolling client-side quota check
@@ -3037,7 +3307,13 @@ export default function App() {
         return
       }
 
-      const assistantMessage = createMessage('assistant', '', { streaming: true })
+      const preservedVersions = Array.isArray(options.preserveVersions)
+        ? options.preserveVersions
+        : null
+      const assistantMessage = createMessage('assistant', '', {
+        streaming: true,
+        ...(preservedVersions ? { versions: preservedVersions, activeVersionIndex: preservedVersions.length } : {}),
+      })
 
       const historyPayload =
         retryErrorMsgId || overrideMessages
@@ -3177,12 +3453,17 @@ export default function App() {
           files: projFiles.map((f) => ({ name: f.name, text: f.text })),
         }
       }
+      const allowTempPers = Boolean(temporaryPersonalization)
       const activeMemoriesPayload =
-        !temporaryChat && memoryEnabled
+        (!temporaryChat || allowTempPers) && memoryEnabled
           ? memories
               .filter((m) => m.enabled !== false && m.content?.trim())
               .map((m) => ({ content: m.content, enabled: true }))
           : []
+      const activeSkillObj =
+        activeSkillId
+          ? skills.find((s) => s.id === activeSkillId && s.enabled) || null
+          : null
 
       const attachedDataSummary =
         activeAttachments.find((att) => att?.dataAnalysisSummary)?.dataAnalysisSummary || null
@@ -3195,10 +3476,20 @@ export default function App() {
             messages: historyPayload,
             model,
             mode: chatMode,
+            temporary: Boolean(temporaryChat),
+            temporaryPersonalization: allowTempPers,
             systemPrompt: settings.systemPrompt.trim() || DEFAULT_SYSTEM_PROMPT,
             temperature: settings.temperature,
-            nickname: sanitizeNickname(nickname),
-            stylePrefs,
+            nickname: !temporaryChat || allowTempPers ? sanitizeNickname(nickname) : '',
+            ...(!temporaryChat || allowTempPers ? { stylePrefs } : {}),
+            ...(activeSkillObj
+              ? {
+                  activeSkill: {
+                    name: activeSkillObj.name,
+                    instructions: activeSkillObj.instructions,
+                  },
+                }
+              : {}),
             ...(attachedDataSummary ? { dataAnalysisSummary: attachedDataSummary } : {}),
             ...(webSearchEnabled ? { webSearch: true } : {}),
             ...(activeMemoriesPayload.length > 0 ? { memories: activeMemoriesPayload } : {}),
@@ -3506,14 +3797,29 @@ export default function App() {
         } else {
           const usedTokens = estimateTokens(content) + estimateTokens(accumulated)
           setQuotaMap((prev) => applyModelUsage(prev, modelUsed, usedTokens))
-          updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
-            ...msg,
-            streaming: false,
-            searchingWeb: false,
-            researchStep: '',
-            wakingUp: false,
-            content: accumulated,
-          }))
+          updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => {
+            const newVersion = {
+              content: accumulated,
+              sources: msg.sources || null,
+              model: modelUsed,
+              createdAt: Date.now(),
+            }
+            const nextVersions =
+              Array.isArray(msg.versions) && msg.versions.length > 0
+                ? [...msg.versions, newVersion]
+                : [newVersion]
+            return {
+              ...msg,
+              streaming: false,
+              searchingWeb: false,
+              researchStep: '',
+              wakingUp: false,
+              content: accumulated,
+              model: modelUsed,
+              versions: nextVersions,
+              activeVersionIndex: nextVersions.length - 1,
+            }
+          })
           if (syncUserId) {
             cloudUserSynced?.finally(() => {
               insertCloudMessage({
@@ -3678,6 +3984,7 @@ export default function App() {
     [
       activeChatId,
       activeProjectId,
+      activeSkillId,
       attachments,
       chatMode,
       clearAutoListenTimer,
@@ -3695,7 +4002,9 @@ export default function App() {
       settings,
       startLiveListening,
       stylePrefs,
+      skills,
       temporaryChat,
+      temporaryPersonalization,
       updateAssistantMessage,
       uploadingFileName,
       webSearchEnabled,
@@ -3717,7 +4026,20 @@ export default function App() {
       if (!targetChat) return
       const idx = targetChat.messages.findIndex((m) => m.id === msgId)
       if (idx === -1) return
-      const updatedUserMsg = { ...targetChat.messages[idx], content: newText }
+      const orig = targetChat.messages[idx]
+      const priorVersions =
+        Array.isArray(orig.versions) && orig.versions.length > 0
+          ? orig.versions
+          : orig.content
+            ? [{ content: orig.content, createdAt: orig.createdAt || Date.now() }]
+            : []
+      const nextVersions = [...priorVersions, { content: newText, createdAt: Date.now() }]
+      const updatedUserMsg = {
+        ...orig,
+        content: newText,
+        versions: nextVersions,
+        activeVersionIndex: nextVersions.length - 1,
+      }
       const truncated = [...targetChat.messages.slice(0, idx), updatedUserMsg]
       sendMessageRef.current?.(newText, { overrideMessages: truncated })
     },
@@ -3731,12 +4053,63 @@ export default function App() {
       if (!targetChat) return
       const idx = targetChat.messages.findIndex((m) => m.id === assistantMsgId)
       if (idx === -1) return
+      const targetMsg = targetChat.messages[idx]
       const precedingSlice = targetChat.messages.slice(0, idx)
       const lastUser = [...precedingSlice].reverse().find((m) => m.role === 'user')
       if (!lastUser?.content) return
-      sendMessageRef.current?.(lastUser.content, { overrideMessages: precedingSlice })
+      const priorVersions =
+        Array.isArray(targetMsg.versions) && targetMsg.versions.length > 0
+          ? targetMsg.versions
+          : targetMsg.content
+            ? [
+                {
+                  content: targetMsg.content,
+                  sources: targetMsg.sources || null,
+                  model: targetMsg.model || model,
+                  createdAt: targetMsg.createdAt || Date.now(),
+                },
+              ]
+            : []
+      sendMessageRef.current?.(lastUser.content, {
+        overrideMessages: precedingSlice,
+        preserveVersions: priorVersions,
+      })
     },
-    [activeChatId, conversations, isStreaming],
+    [activeChatId, conversations, isStreaming, model],
+  )
+
+  const handleSwitchVersion = useCallback(
+    (msgId, delta) => {
+      if (!activeChatId) return
+      hapticLight()
+      setConversations((prev) =>
+        prev.map((chat) =>
+          chat.id === activeChatId
+            ? {
+                ...chat,
+                messages: chat.messages.map((m) => {
+                  if (m.id !== msgId || !Array.isArray(m.versions) || m.versions.length <= 1) {
+                    return m
+                  }
+                  const current = Number.isInteger(m.activeVersionIndex)
+                    ? m.activeVersionIndex
+                    : m.versions.length - 1
+                  const nextIdx = Math.min(Math.max(0, current + delta), m.versions.length - 1)
+                  const ver = m.versions[nextIdx]
+                  return {
+                    ...m,
+                    activeVersionIndex: nextIdx,
+                    content: ver.content,
+                    ...(ver.sources !== undefined ? { sources: ver.sources } : {}),
+                    ...(ver.model ? { model: ver.model } : {}),
+                  }
+                }),
+              }
+            : chat,
+        ),
+      )
+    },
+    [activeChatId],
   )
 
   const handleFeedbackMessage = useCallback(
@@ -4030,6 +4403,9 @@ export default function App() {
       {/* Floating rounded pill Message Composer — at most ONE active mode pill at a time */}
       <div className="relative flex flex-col rounded-[26px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1.5 transition focus-within:border-[var(--border-strong)]">
         {(() => {
+          const activeSkillObj = activeSkillId
+            ? skills.find((s) => s.id === activeSkillId && s.enabled) || null
+            : null
           const activePill = imageGenMode
             ? { label: 'Image', Icon: Sparkles, clear: () => setImageGenMode(false) }
             : chatMode === 'deep_research'
@@ -4040,7 +4416,13 @@ export default function App() {
                   ? { label: 'Space', Icon: Layers, clear: () => setChatMode('chat') }
                   : webSearchEnabled
                     ? { label: 'Web', Icon: Globe, clear: () => setWebSearchEnabled(false) }
-                    : null
+                    : activeSkillObj
+                      ? {
+                          label: activeSkillObj.name,
+                          Icon: Wand2,
+                          clear: () => setActiveSkillId(null),
+                        }
+                      : null
           if (!activePill) return null
           const PillIcon = activePill.Icon
           return (
@@ -4251,6 +4633,25 @@ export default function App() {
               setTimeout(() => textareaRef.current?.focus(), 60)
             }}
           />
+        ) : activeView === 'library' ? (
+          <LibraryView
+            items={libraryItems}
+            onBack={() => setActiveView('home')}
+            onToggleFavorite={handleToggleLibraryFavorite}
+            onDeleteItem={handleDeleteLibraryItem}
+            onUseInChat={handleUseLibraryItemInChat}
+          />
+        ) : activeView === 'skills' ? (
+          <SkillsView
+            skills={skills}
+            activeSkillId={activeSkillId}
+            onBack={() => setActiveView('home')}
+            onToggleSkillEnabled={handleToggleSkillEnabled}
+            onActivateSkill={handleActivateSkill}
+            onCreateSkill={handleCreateSkill}
+            onUpdateSkill={handleUpdateSkill}
+            onDeleteSkill={handleDeleteSkill}
+          />
         ) : activeView === 'scheduled' ? (
           <ScheduledView
             tasks={scheduledTasks}
@@ -4273,8 +4674,22 @@ export default function App() {
         ) : activeView === 'search' ? (
           <SearchView
             conversations={conversations}
+            projects={projects}
+            libraryItems={libraryItems}
+            spaceArtifacts={spaceArtifacts}
             onBack={() => setActiveView('home')}
             onSelectChat={handleSelectChat}
+            onSelectProject={(proj) => {
+              if (proj?.id) handleNewChatInProject(proj.id)
+            }}
+            onSelectLibraryItem={handleUseLibraryItemInChat}
+            onSelectSpaceArtifact={(artifact) => {
+              setCanvasPreview({
+                open: true,
+                language: artifact.language || 'html',
+                code: artifact.html || '',
+              })
+            }}
           />
         ) : activeView === 'home' ? (
           /* ===== HOME SCREEN (Redesigned ChatGPT Mobile Landing) ===== */
@@ -4372,10 +4787,26 @@ export default function App() {
                   </div>
                 )}
                 {temporaryChat && (
-                  <p className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-3 py-1 text-[11px] font-medium text-[var(--text-muted)]">
-                    <CircleDashed className="h-3 w-3" />
-                    <span>Temporary chat · Not saved to history or Memory</span>
-                  </p>
+                  <div className="mb-3 flex flex-wrap items-center justify-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-3 py-1 text-[11px] font-medium text-[var(--text-muted)]">
+                      <CircleDashed className="h-3 w-3" />
+                      <span>Temporary · Not saved</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticLight()
+                        setTemporaryPersonalization((prev) => !prev)
+                      }}
+                      className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                        temporaryPersonalization
+                          ? 'bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)]'
+                          : 'bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      Use personalization: {temporaryPersonalization ? 'On' : 'Off'}
+                    </button>
+                  </div>
                 )}
                 <h1 className="text-[26px] font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
                   {homeGreeting}
@@ -4606,11 +5037,25 @@ export default function App() {
             >
               <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-6 py-5 pb-6">
                 {temporaryChat && (
-                  <div className="flex justify-center">
+                  <div className="flex flex-wrap items-center justify-center gap-2">
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-3 py-1 text-[11px] text-[var(--text-muted)]">
                       <CircleDashed className="h-3 w-3" />
-                      <span>Temporary chat · Not saved to history or Memory</span>
+                      <span>Temporary · Not saved</span>
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticLight()
+                        setTemporaryPersonalization((prev) => !prev)
+                      }}
+                      className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                        temporaryPersonalization
+                          ? 'bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)]'
+                          : 'bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      Use personalization: {temporaryPersonalization ? 'On' : 'Off'}
+                    </button>
                   </div>
                 )}
                 {messages.map((msg) => {
@@ -4654,6 +5099,8 @@ export default function App() {
                       onRemember={handleAddMemory}
                       onPreviewCode={handlePreviewCode}
                       onSaveGeneratedImage={handleSaveGeneratedImage}
+                      onSaveFlashcardDeck={handleSaveFlashcardDeck}
+                      onSwitchVersion={handleSwitchVersion}
                       onSwitchModel={handleOpenModelPicker}
                     />
                   )
@@ -4693,6 +5140,8 @@ export default function App() {
         activeMode={chatMode}
         webSearchEnabled={webSearchEnabled}
         imageGenMode={imageGenMode}
+        skills={skills}
+        activeSkillId={activeSkillId}
         onClose={() => setAttachmentSheetOpen(false)}
         onPickCamera={() => cameraInputRef.current?.click()}
         onPickPhotos={() => photoInputRef.current?.click()}
@@ -4712,6 +5161,7 @@ export default function App() {
           setWebSearchEnabled(false)
           setImageGenMode((prev) => !prev)
         }}
+        onSelectSkill={(skill) => setActiveSkillId(skill ? skill.id : null)}
       />
 
       {/* Sandboxed Live HTML / SVG Canvas Preview with Save to Space */}
@@ -4756,6 +5206,7 @@ export default function App() {
         onUpdateMemory={handleUpdateMemory}
         onDeleteMemory={handleDeleteMemory}
         onSelectAgent={handleSelectAgent}
+        onExportAllData={handleExportAllData}
         onClearAllChats={handleClearAllChats}
         onOpenAuth={openAuthModal}
         onSignOut={handleSignOut}

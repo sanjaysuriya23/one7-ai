@@ -148,7 +148,20 @@ router.post("/chat", async (req, res) => {
     memories,
     projectContext,
     stylePrefs,
+    temporary,
+    temporaryPersonalization,
+    activeSkill,
   } = req.body ?? {};
+
+  // Backend-enforced Temporary Chat privacy flags
+  const isTemporary = temporary === true;
+  const allowTempPersonalization = temporaryPersonalization === true;
+  const effectiveMemories =
+    isTemporary && !allowTempPersonalization ? [] : memories;
+  const effectiveStylePrefs =
+    isTemporary && !allowTempPersonalization ? null : stylePrefs;
+  const effectiveNickname =
+    isTemporary && !allowTempPersonalization ? "" : nickname;
 
   if (!Array.isArray(messages) || messages.length === 0) {
     return res.status(400).json({
@@ -228,7 +241,7 @@ router.post("/chat", async (req, res) => {
     hasDocuments,
   });
 
-  if (hasDocuments && isGptOssModel(requestedModel) && attempts.length > 0) {
+  if (hasDocuments && isGptOssModel(requestedModel) && attempts.length > 0 && !isTemporary) {
     console.warn(
       `[ONE7 AI] Bypassing ${requestedModel} for uploaded study document -> routing to ${attempts[0].fullId}`
     );
@@ -256,21 +269,22 @@ router.post("/chat", async (req, res) => {
     webSearch,
     hasImages,
     hasDataStats,
-    stylePrefs,
+    stylePrefs: effectiveStylePrefs,
+    activeSkill,
   });
   const effectiveMode = orchestration.mode;
   const { style: conversationStyle, analysis: languageAnalysis } =
     resolveConversationStyle({
       latestMessage: lastUserQuery,
       history: rawRecent,
-      userStylePrefs: stylePrefs,
-      memories,
+      userStylePrefs: effectiveStylePrefs,
+      memories: effectiveMemories,
     });
   const customPrompt =
     typeof systemPrompt === "string" && systemPrompt.trim()
       ? systemPrompt.trim()
       : SYSTEM_PROMPT;
-  const cleanNickname = sanitizeNickname(nickname);
+  const cleanNickname = sanitizeNickname(effectiveNickname);
 
   const numericTemperature =
     typeof temperature === "number"
@@ -443,7 +457,7 @@ router.post("/chat", async (req, res) => {
         : maxDocCharsBudget
       : 0;
     const personalization = buildPersonalizationContext({
-      memories,
+      memories: effectiveMemories,
       projectContext,
       userQuery: lastUserQuery,
       maxDocBudget: projectDocBudget,
@@ -791,7 +805,7 @@ router.post("/chat", async (req, res) => {
     }
     const fallbackFrom = target.fullId !== primary.fullId ? primary.fullId : null;
 
-    if (fallbackFrom) {
+    if (fallbackFrom && !isTemporary) {
       console.warn(
         `[ONE7 AI] Failing over from ${primary.fullId} -> ${target.fullId} (${target.provider})`
       );
@@ -810,7 +824,7 @@ router.post("/chat", async (req, res) => {
       if (error?.code === "FALSE_POSITIVE_REFUSAL") {
         refusedFamilies.add(getModelFamily(target.fullId));
       }
-      if (hasImages) {
+      if (hasImages && !isTemporary) {
         const safeErrMsg = String(
           error?.error?.message || error?.message || "Unknown vision error"
         )

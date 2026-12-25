@@ -9,6 +9,7 @@ import {
   Layers,
   Microscope,
   Sparkles,
+  Wand2,
   X,
 } from 'lucide-react'
 import { hapticLight } from '../services/nativeBridge'
@@ -45,6 +46,8 @@ export default function AttachmentSheet({
   activeMode = 'chat',
   webSearchEnabled,
   imageGenMode,
+  skills = [],
+  activeSkillId = null,
   onClose,
   onPickCamera,
   onPickPhotos,
@@ -52,6 +55,7 @@ export default function AttachmentSheet({
   onToggleWebSearch,
   onSelectMode,
   onToggleImageGen,
+  onSelectSkill,
 }) {
   useEffect(() => {
     if (!isOpen) return
@@ -177,6 +181,32 @@ export default function AttachmentSheet({
             }}
           />
         </div>
+
+        {/* Reusable Skills quick picker */}
+        {Array.isArray(skills) && skills.some((s) => s.enabled) && (
+          <div className="mt-2 border-t border-[var(--border-hairline)] pt-2">
+            <p className="px-3.5 pb-1 text-[10px] font-medium tracking-[0.08em] text-[var(--text-muted)] uppercase">
+              Skill
+            </p>
+            <div className="max-h-36 overflow-y-auto space-y-0.5">
+              {skills
+                .filter((s) => s.enabled)
+                .slice(0, 6)
+                .map((skill) => (
+                  <SheetToggleRow
+                    key={skill.id}
+                    icon={Wand2}
+                    label={skill.name}
+                    active={activeSkillId === skill.id}
+                    onClick={() => {
+                      onSelectSkill?.(activeSkillId === skill.id ? null : skill)
+                      onClose()
+                    }}
+                  />
+                ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>,
     document.body,

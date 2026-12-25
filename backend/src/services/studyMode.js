@@ -19,6 +19,8 @@ export function detectStudyCommand(rawMessage) {
 
 export function buildStudyModeDirective({ message = "" } = {}) {
   const { command, topic } = detectStudyCommand(message);
+  const asksForFlashcards =
+    command === "flashcards" || /\bflash\s*cards?\b/i.test(String(message || ""));
 
   if (command === "quiz") {
     return `Study Mode — Interactive Quiz (/quiz):
@@ -29,11 +31,20 @@ export function buildStudyModeDirective({ message = "" } = {}) {
 - Match the user's detected language/Tanglish naturally (keep technical terms in English).`;
   }
 
-  if (command === "flashcards") {
-    return `Study Mode — Interactive HTML Flashcards (/flashcards):
-- Create a clean, self-contained interactive HTML flashcard deck (6–8 crisp cards) on "${topic || "the current topic"}" inside ONE fenced \`\`\`html code block so the user can open it directly in ONE7 AI's sandboxed Preview and save it to Space.
-- Include click-to-flip cards, Previous / Next navigation, a card counter (e.g., 1 / 6), and clean responsive neutral styling with zero external CDN scripts.
-- Add only 1 brief sentence outside the code block telling the user to tap Preview.`;
+  if (asksForFlashcards) {
+    return `Study Mode — Native Interactive Flashcards:
+- Emit ONE fenced \`\`\`one7-flashcards code block containing VALID strict JSON ONLY (no trailing commas, no comments):
+\`\`\`one7-flashcards
+{
+  "title": "${(topic || "Study Deck").replace(/["\\\r\n]/g, " ").trim().slice(0, 60)}",
+  "cards": [
+    { "q": "Concise question", "a": "Clear, accurate answer" }
+  ]
+}
+\`\`\`
+- Generate 5 to 10 crisp, exam-ready cards covering the core concepts of "${topic || "the current topic"}".
+- Keep each question and answer concise (1–3 sentences max).
+- Outside the code block, write only 1 short sentence inviting the user to flip through the deck or save it to Library.`;
   }
 
   return `Study Mode — Socratic Tutor:

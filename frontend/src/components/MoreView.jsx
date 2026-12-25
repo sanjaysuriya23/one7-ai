@@ -4,25 +4,29 @@ import {
   BookOpen,
   Clock,
   Folder,
+  FolderOpen,
   Image as ImageIcon,
   Layers,
   Microscope,
   Pin,
   Search,
   Settings,
+  Wand2,
 } from 'lucide-react'
 import { hapticLight } from '../services/nativeBridge'
 
 const TOOLS = [
   { id: 'projects', label: 'Projects', subtitle: 'Instructions & files', Icon: Folder },
+  { id: 'library', label: 'Library', subtitle: 'Files, images & decks', Icon: FolderOpen },
   { id: 'space', label: 'Space', subtitle: 'Saved HTML & charts', Icon: Layers },
+  { id: 'skills', label: 'Skills', subtitle: 'Reusable prompt modes', Icon: Wand2 },
   { id: 'deep_research', label: 'Deep Research', subtitle: 'Multi-source reports', Icon: Microscope },
   { id: 'study', label: 'Study Mode', subtitle: 'Socratic tutor & quiz', Icon: BookOpen },
   { id: 'images', label: 'Images', subtitle: 'Create AI images', Icon: ImageIcon },
   { id: 'scheduled', label: 'Scheduled', subtitle: 'Daily prompt reminders', Icon: Clock },
   { id: 'memory', label: 'Memory', subtitle: 'Saved facts', Icon: Bookmark },
   { id: 'voice', label: 'Voice Mode', subtitle: 'Hands-free chat', Icon: AudioLines },
-  { id: 'search', label: 'Search', subtitle: 'Find chats', Icon: Search },
+  { id: 'search', label: 'Search', subtitle: 'Chats, files & Space', Icon: Search },
   { id: 'settings', label: 'Settings', subtitle: 'App preferences', Icon: Settings },
 ]
 

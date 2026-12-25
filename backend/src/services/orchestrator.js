@@ -28,6 +28,21 @@ export function hasLiveInfoIntent(message) {
   return LIVE_INFO_RE.test(sample);
 }
 
+function sanitizeSkillDirective(activeSkill) {
+  if (!activeSkill || typeof activeSkill !== "object") return "";
+  const instructions = String(activeSkill.instructions || "")
+    .replace(/\r\n/g, "\n")
+    .trim()
+    .slice(0, 1500);
+  if (!instructions) return "";
+  const name =
+    String(activeSkill.name || "Custom Skill")
+      .replace(/[\r\n]+/g, " ")
+      .trim()
+      .slice(0, 60) || "Custom Skill";
+  return `Active Skill — ${name}:\n${instructions}`;
+}
+
 export function orchestrateRequest({
   message = "",
   history = [],
@@ -36,6 +51,7 @@ export function orchestrateRequest({
   hasImages = false,
   hasDataStats = false,
   stylePrefs = null,
+  activeSkill = null,
 } = {}) {
   const rawMode = String(requestedMode || "chat").trim().toLowerCase();
   let mode = SUPPORTED_MODES.has(rawMode) ? rawMode : "chat";
@@ -90,6 +106,11 @@ Structure your report with these clean Markdown headings:
   } else if (mode === "space") {
     recommendedModelTier = "coding";
     systemDirectives.push(SPACE_DIRECTIVE);
+  }
+
+  const skillDirective = sanitizeSkillDirective(activeSkill);
+  if (skillDirective) {
+    systemDirectives.push(skillDirective);
   }
 
   return {
