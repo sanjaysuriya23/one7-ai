@@ -86,6 +86,34 @@ export async function saveChatDocs(chatId, docs) {
   return merged
 }
 
+export async function replaceChatDocs(chatId, docs) {
+  if (!chatId) return []
+  const normalized = normalizeDocs(docs)
+  if (normalized.length === 0) {
+    await deleteChatDocs(chatId)
+    return []
+  }
+
+  memoryStore.set(chatId, normalized)
+  const db = await openDb()
+  if (!db) return normalized
+
+  await new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, 'readwrite')
+      const store = tx.objectStore(STORE_NAME)
+      store.put({ chatId, docs: normalized, updatedAt: Date.now() })
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => resolve()
+      tx.onabort = () => resolve()
+    } catch {
+      resolve()
+    }
+  })
+
+  return normalized
+}
+
 export async function getChatDocs(chatId) {
   if (!chatId) return []
   const cached = memoryStore.get(chatId)

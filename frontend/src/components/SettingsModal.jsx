@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react'
 import { AGENTS } from '../data/agents'
+import MemorySection from '../features/memory/MemorySection'
 
 const AGENT_ICONS = {
   sparkles: Sparkles,
@@ -148,11 +149,17 @@ export default function SettingsModal({
   user,
   nickname,
   appBuild,
+  memories = [],
+  memoryEnabled = true,
   isSupabaseConfigured,
   isCloudSynced,
   onClose,
   onUpdateSettings,
   onSaveNickname,
+  onToggleMemoryEnabled,
+  onAddMemory,
+  onUpdateMemory,
+  onDeleteMemory,
   onSelectAgent,
   onClearAllChats,
   onOpenAuth,
@@ -442,6 +449,16 @@ export default function SettingsModal({
               </div>
             )}
           </div>
+
+          {/* Memory */}
+          <MemorySection
+            memories={memories}
+            memoryEnabled={memoryEnabled}
+            onToggleMemoryEnabled={onToggleMemoryEnabled}
+            onAddMemory={onAddMemory}
+            onUpdateMemory={onUpdateMemory}
+            onDeleteMemory={onDeleteMemory}
+          />
 
           {/* AI Agent Presets */}
           <div className="border-t border-white/[0.1] pt-5">

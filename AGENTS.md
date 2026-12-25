@@ -9,9 +9,9 @@ These rules apply to every change in this repository (`c:\sanjay\one 7.ai`). Pre
 - **Creator Attribution**: Keep the Settings → About ONE7 AI card displaying **SANJAY SURIYA E** (`Creator & Developer`) with `https://github.com/sanjaysuriya23`.
 
 ## 2. Modals, Stacking & Mobile Layout
-- **Portals Required**: Every modal, sheet, and picker (`ModelPicker`, `SettingsModal`, `AuthModal`) MUST render through `createPortal(..., document.body)` with `fixed inset-0 z-[9999]` and safe-area padding (`pt-[max(1rem,env(safe-area-inset-top))]` / `pb-[max(1rem,env(safe-area-inset-bottom))]`).
+- **Portals Required**: Every modal, sheet, and picker (`ModelPicker`, `SettingsModal`, `AuthModal`, `ProjectModal`) MUST render through `createPortal(..., document.body)` with `fixed inset-0 z-[9999]` and safe-area padding (`pt-[max(1rem,env(safe-area-inset-top))]` / `pb-[max(1rem,env(safe-area-inset-bottom))]`).
 - **Viewport & Keyboard**: Root shell uses `h-[100dvh]`; `frontend/index.html` keeps `viewport-fit=cover, interactive-widget=resizes-content`; `MainActivity` in `frontend/android/app/src/main/AndroidManifest.xml` keeps `android:windowSoftInputMode="adjustResize"`.
-- **Android Back Button**: Use `@capacitor/app` `backButton` listener with strict dismiss priority: Delete Account confirm → `AuthModal` → `ModelPicker` → Live Voice overlay → `SettingsModal` → mobile sidebar drawer → `exitApp()`. Keep web `popstate` sync active only when `!Capacitor.isNativePlatform()`.
+- **Android Back Button**: Use `@capacitor/app` `backButton` listener with strict dismiss priority: Delete Account confirm → `AuthModal` → `ModelPicker` → Live Voice overlay → `ProjectModal` → `SettingsModal` → mobile sidebar drawer → `exitApp()`. Keep web `popstate` sync active only when `!Capacitor.isNativePlatform()`.
 - **Touch & Streaming**: Keep `touch-action: manipulation` on interactive controls and keep `overflow-x-auto` confined to `.katex-display`, tables, and code blocks.
 
 ## 3. State Persistence & Cloud Sync
@@ -21,7 +21,8 @@ These rules apply to every change in this repository (`c:\sanjay\one 7.ai`). Pre
 
 ## 4. Backend Reliability & Security
 - **Render Entry Point**: Keep `backend/server.js` as the Express entry point (`node server.js`). Route handlers and domain helpers live under `backend/src/`.
-- **Secrets Isolation**: Never expose `GROQ_API_KEY`, `OPENROUTER_API_KEY`, or `SUPABASE_SERVICE_ROLE_KEY` to `frontend/`. Never commit `.env*` (except `.env.example`), API keys, or `node_modules/`.
+- **Sprint 2 Modules**: Projects, Memory, and Web Search live in `backend/src/services/webSearch.js` (Tavily primary with HTTP 432/433 immediate fallback to DuckDuckGo + Wikipedia), `backend/src/services/memoryPrompt.js`, `frontend/src/features/projects/`, `frontend/src/features/memory/`, and `supabase/sprint2_projects_memory.sql`. Keep `project-files` storage bucket private with folder-scoped RLS.
+- **Secrets Isolation**: Never expose `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `TAVILY_API_KEY`, or `SUPABASE_SERVICE_ROLE_KEY` to `frontend/`. Never commit `.env*` (except `.env.example`), API keys, or `node_modules/`.
 - **Android Keystore Safety**: Never commit `.jks` / `.keystore` files, `keystore.properties`, or signing passwords to git. Release signing uses GitHub Actions Secrets / environment variables only.
 - **Refusal Guard**: Keep cross-family refusal detection (`isRefusalResponse` / `isRefusalPrefix`) active on **all** chats (normal and document chats), normalizing curly apostrophes and stripping poisoned refusals from outbound history. Never bounce a refusal between models in the same family.
 - **Language Mirroring**: Mirror only the **latest** user message's language mode — Tanglish in Latin script only (never Tamil Unicode), English, or Tamil script — alongside live IST (`Asia/Kolkata`) date/time injection.

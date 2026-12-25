@@ -8,6 +8,8 @@ import {
   Cloud,
   CloudOff,
   Download,
+  Folder,
+  FolderPlus,
   Loader2,
   LogIn,
   LogOut,
@@ -54,6 +56,8 @@ function buildSearchSnippet(messages, lowerQuery) {
 export default function ChatSidebar({
   conversations,
   activeChatId,
+  projects = [],
+  activeProjectId = null,
   desktopOpen,
   mobileOpen,
   user,
@@ -62,6 +66,10 @@ export default function ChatSidebar({
   onCloseMobile,
   onSelectChat,
   onNewChat,
+  onNewChatInProject,
+  onSelectProject,
+  onOpenNewProject,
+  onEditProject,
   onRenameChat,
   onToggleArchiveChat,
   onExportChat,
@@ -73,14 +81,17 @@ export default function ChatSidebar({
   const [editingChatId, setEditingChatId] = useState(null)
   const [renameDraft, setRenameDraft] = useState('')
   const [archivedExpanded, setArchivedExpanded] = useState(false)
+  const [projectsExpanded, setProjectsExpanded] = useState(true)
 
   const lowerQuery = searchQuery.trim().toLowerCase()
+  const activeProject = projects.find((p) => p.id === activeProjectId) || null
 
   const { activeChats, archivedChats } = useMemo(() => {
     const active = []
     const archived = []
 
     for (const chat of conversations) {
+      if (activeProjectId && chat.projectId !== activeProjectId) continue
       const titleMatch = (chat.title || 'New Chat').toLowerCase().includes(lowerQuery)
       const snippet = lowerQuery && !titleMatch ? buildSearchSnippet(chat.messages, lowerQuery) : ''
       if (lowerQuery && !titleMatch && !snippet) continue
@@ -91,7 +102,7 @@ export default function ChatSidebar({
     }
 
     return { activeChats: active, archivedChats: archived }
-  }, [conversations, lowerQuery])
+  }, [conversations, activeProjectId, lowerQuery])
 
   const startRename = (chat) => {
     setEditingChatId(chat.id)
@@ -334,11 +345,123 @@ export default function ChatSidebar({
         </div>
       </div>
 
+      {/* Collapsible Projects section */}
+      <div className="shrink-0 border-b border-white/[0.08] px-3 pb-2.5">
+        <div className="mb-1.5 flex items-center justify-between px-1">
+          <button
+            type="button"
+            onClick={() => setProjectsExpanded((prev) => !prev)}
+            className="flex items-center gap-1 text-[10px] font-semibold tracking-[0.14em] text-white/45 uppercase transition hover:text-white/80"
+          >
+            {projectsExpanded ? (
+              <ChevronDown className="h-3 w-3" />
+            ) : (
+              <ChevronRight className="h-3 w-3" />
+            )}
+            <span>Projects</span>
+            {projects.length > 0 && (
+              <span className="ml-1 font-mono text-[10px] text-white/35">
+                {projects.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenNewProject}
+            title="New Project"
+            aria-label="Create new project"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-white/55 transition hover:bg-white/[0.08] hover:text-white"
+          >
+            <FolderPlus className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        {projectsExpanded && (
+          <div className="space-y-1">
+            {activeProject && (
+              <button
+                type="button"
+                onClick={() => onSelectProject?.(null)}
+                className="flex w-full items-center justify-between rounded-lg px-2 py-1 text-[11px] text-white/55 transition hover:bg-white/[0.05] hover:text-white"
+              >
+                <span>← All Chats</span>
+              </button>
+            )}
+
+            {projects.length === 0 ? (
+              <button
+                type="button"
+                onClick={onOpenNewProject}
+                className="flex w-full items-center gap-2 rounded-xl border border-dashed border-white/[0.12] px-2.5 py-2 text-[11px] text-white/45 transition hover:border-white/30 hover:text-white/80"
+              >
+                <Plus className="h-3 w-3" />
+                <span>New Project</span>
+              </button>
+            ) : (
+              <ul className="max-h-36 space-y-0.5 overflow-y-auto pr-0.5">
+                {projects.map((proj) => {
+                  const isSelected = proj.id === activeProjectId
+                  const count = conversations.filter((c) => c.projectId === proj.id).length
+                  return (
+                    <li key={proj.id} className="group flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onSelectProject?.(isSelected ? null : proj.id)}
+                        className={`flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-left text-xs transition ${
+                          isSelected
+                            ? 'border-white/20 bg-[#141414] text-white'
+                            : 'border-transparent text-white/65 hover:bg-white/[0.05] hover:text-white'
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <Folder
+                            className={`h-3.5 w-3.5 shrink-0 ${
+                              isSelected ? 'text-white' : 'text-white/45'
+                            }`}
+                          />
+                          <span className="truncate">{proj.name}</span>
+                        </span>
+                        {count > 0 && (
+                          <span className="shrink-0 font-mono text-[10px] text-white/35">
+                            {count}
+                          </span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onEditProject?.(proj)}
+                        title={`Edit ${proj.name}`}
+                        aria-label={`Edit project ${proj.name}`}
+                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-white/40 transition hover:bg-white/[0.08] hover:text-white"
+                      >
+                        <Pencil className="h-3 w-3" />
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+
+            {activeProject && (
+              <button
+                type="button"
+                onClick={() => onNewChatInProject?.(activeProject.id)}
+                className="mt-1 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-white/[0.16] bg-[#141414] px-2 text-[11px] font-medium text-white transition hover:border-white hover:bg-white hover:text-black"
+              >
+                <Plus className="h-3 w-3" />
+                <span className="truncate">New Chat in {activeProject.name}</span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* History label */}
-      <div className="flex items-center justify-between px-4 pt-1 pb-2">
+      <div className="flex items-center justify-between px-4 pt-2.5 pb-2">
         <div className="flex items-center gap-1.5">
-          <span className="text-[10px] font-semibold tracking-[0.14em] text-white/40 uppercase">
-            Chats
+          <span className="truncate text-[10px] font-semibold tracking-[0.14em] text-white/40 uppercase">
+            {activeProject ? activeProject.name : 'Chats'}
           </span>
           {user && isSyncingCloud && (
             <Loader2 className="h-3 w-3 animate-spin text-white/70" />

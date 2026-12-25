@@ -5,10 +5,14 @@ import {
   AlertCircle,
   ArrowUp,
   AudioLines,
+  Bookmark,
   Check,
   Copy,
   Download,
+  ExternalLink,
   FileText,
+  Folder,
+  Globe,
   Image as ImageIcon,
   Loader2,
   Mic,
@@ -31,6 +35,30 @@ import LiveVoiceOverlay from './components/LiveVoiceOverlay'
 import MarkdownMessage from './components/MarkdownMessage'
 import ModelPicker from './components/ModelPicker'
 import SettingsModal from './components/SettingsModal'
+import ProjectModal from './features/projects/ProjectModal'
+import {
+  deleteCloudProject,
+  deleteCloudProjectFile,
+  deleteProjectFilesLocal,
+  fetchCloudProjects,
+  getProjectFilesLocal,
+  loadChatProjectMap,
+  loadProjectsLocal,
+  saveChatProjectMap,
+  saveProjectFilesLocal,
+  saveProjectsLocal,
+  uploadCloudProjectFile,
+  upsertCloudProject,
+} from './features/projects/projectStore'
+import {
+  deleteCloudMemory,
+  fetchCloudMemories,
+  loadMemoriesLocal,
+  loadMemoryEnabledLocal,
+  saveMemoriesLocal,
+  saveMemoryEnabledLocal,
+  upsertCloudMemory,
+} from './features/memory/memoryStore'
 import {
   DEFAULT_AGENT_ID,
   DEFAULT_SYSTEM_PROMPT,
@@ -134,7 +162,7 @@ async function compressImageIfNeeded(file) {
   })
 }
 
-const APP_BUILD = '2026.12.24-r1'
+const APP_BUILD = '2026.12.25-r1'
 const DEFAULT_API_BASE = import.meta.env.PROD
   ? 'https://one7-ai-api.onrender.com'
   : 'http://localhost:5000'
@@ -163,6 +191,7 @@ const ChatMessageRow = memo(function ChatMessageRow({
   onEditResend,
   onRegenerate,
   onFeedback,
+  onRemember,
   onSwitchModel,
 }) {
   const [isEditing, setIsEditing] = useState(false)
@@ -262,16 +291,30 @@ const ChatMessageRow = memo(function ChatMessageRow({
           {msg.content}
         </div>
         {!isStreaming && (
-          <button
-            type="button"
-            onClick={startEdit}
-            title="Edit and resend"
-            aria-label="Edit and resend message"
-            className="mt-1 inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-white/40 opacity-70 transition hover:bg-[#141414] hover:text-white md:opacity-0 md:group-hover:opacity-100 focus:opacity-100"
-          >
-            <Pencil className="h-3 w-3" />
-            <span>Edit</span>
-          </button>
+          <div className="mt-1 flex items-center gap-1 opacity-70 transition md:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100">
+            {msg.content && (
+              <button
+                type="button"
+                onClick={() => onRemember?.(msg.content)}
+                title="Save to memory"
+                aria-label="Remember this message"
+                className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-white/40 transition hover:bg-[#141414] hover:text-white"
+              >
+                <Bookmark className="h-3 w-3" />
+                <span>Remember</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={startEdit}
+              title="Edit and resend"
+              aria-label="Edit and resend message"
+              className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-white/40 transition hover:bg-[#141414] hover:text-white"
+            >
+              <Pencil className="h-3 w-3" />
+              <span>Edit</span>
+            </button>
+          </div>
         )}
       </div>
     )
@@ -333,12 +376,46 @@ const ChatMessageRow = memo(function ChatMessageRow({
         className="mt-1 h-7 w-7 shrink-0 rounded-lg bg-black object-cover ring-1 ring-white/[0.14]"
       />
       <div className="min-w-0 max-w-[calc(100%-2.5rem)] flex-1">
+        {msg.searchingWeb && (
+          <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-white/[0.14] bg-[#0A0A0A] px-3 py-1 text-[11px] font-medium text-white/75 animate-pulse">
+            <Globe className="h-3 w-3 shrink-0 text-white/80" />
+            <span>Searching the web…</span>
+          </div>
+        )}
+
         <div className="block w-full max-w-full overflow-hidden py-0.5">
           <MarkdownMessage
             content={msg.content}
             streaming={Boolean(msg.streaming)}
           />
         </div>
+
+        {Array.isArray(msg.sources) && msg.sources.length > 0 && (
+          <div className="mt-2.5 flex w-full max-w-full gap-2 overflow-x-auto pb-1">
+            {msg.sources.map((src, idx) => (
+              <a
+                key={src.url || idx}
+                href={src.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group/src flex min-w-[168px] max-w-[220px] shrink-0 flex-col justify-between rounded-xl border border-white/[0.12] bg-[#0A0A0A] px-3 py-2 text-left transition hover:border-white/40 hover:bg-[#141414]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex h-4 min-w-[18px] items-center justify-center rounded bg-white px-1 font-mono text-[10px] font-bold text-black">
+                    {src.id ?? idx + 1}
+                  </span>
+                  <span className="truncate text-[10px] text-white/45">
+                    {src.domain || 'source'}
+                  </span>
+                  <ExternalLink className="h-2.5 w-2.5 shrink-0 text-white/35 transition group-hover/src:text-white/80" />
+                </div>
+                <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug font-medium text-white/85">
+                  {src.title || src.domain || src.url}
+                </p>
+              </a>
+            ))}
+          </div>
+        )}
 
         {msg.error && (
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.2] bg-[#0A0A0A] px-3 py-2 text-xs text-white/90">
@@ -513,6 +590,7 @@ function loadConversations() {
           title: typeof item.title === 'string' && item.title.trim() ? item.title : 'New Chat',
           model: getValidModelId(item.model),
           archived: Boolean(item.archived),
+          projectId: typeof item.projectId === 'string' && item.projectId ? item.projectId : null,
           updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : Date.now(),
           messages: item.messages
             .filter((msg) => msg && typeof msg.role === 'string')
@@ -588,8 +666,24 @@ function getStatusMeta(health) {
 }
 
 export default function App() {
-  const [conversations, setConversations] = useState(() => loadConversations())
+  const [conversations, setConversations] = useState(() => {
+    const initialChats = loadConversations()
+    const map = loadChatProjectMap()
+    return initialChats.map((chat) => ({
+      ...chat,
+      projectId: chat.projectId || map[chat.id] || null,
+    }))
+  })
   const [activeChatId, setActiveChatId] = useState(null)
+  const [projects, setProjects] = useState(() => loadProjectsLocal())
+  const [activeProjectId, setActiveProjectId] = useState(null)
+  const [projectModalOpen, setProjectModalOpen] = useState(false)
+  const [editingProject, setEditingProject] = useState(null)
+  const [chatProjectMap, setChatProjectMap] = useState(() => loadChatProjectMap())
+  const [memories, setMemories] = useState(() => loadMemoriesLocal())
+  const [memoryEnabled, setMemoryEnabled] = useState(() => loadMemoryEnabledLocal())
+  const [memoryNotice, setMemoryNotice] = useState('')
+  const [webSearchEnabled, setWebSearchEnabled] = useState(false)
   const [settings, setSettings] = useState(() => loadSettings())
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
@@ -655,6 +749,7 @@ export default function App() {
     authModalOpen: false,
     modelPickerOpen: false,
     liveVoiceOpen: false,
+    projectModalOpen: false,
     settingsOpen: false,
     mobileSidebarOpen: false,
   })
@@ -1142,6 +1237,7 @@ export default function App() {
       authModalOpen,
       modelPickerOpen,
       liveVoiceOpen,
+      projectModalOpen,
       settingsOpen,
       mobileSidebarOpen,
     }
@@ -1150,6 +1246,7 @@ export default function App() {
     authModalOpen,
     modelPickerOpen,
     liveVoiceOpen,
+    projectModalOpen,
     settingsOpen,
     mobileSidebarOpen,
   ])
@@ -1170,6 +1267,11 @@ export default function App() {
     }
     if (state.liveVoiceOpen) {
       handleCloseLiveVoice()
+      return true
+    }
+    if (state.projectModalOpen) {
+      setProjectModalOpen(false)
+      setEditingProject(null)
       return true
     }
     if (state.settingsOpen) {
@@ -1206,6 +1308,7 @@ export default function App() {
     authModalOpen ||
     modelPickerOpen ||
     liveVoiceOpen ||
+    projectModalOpen ||
     settingsOpen ||
     mobileSidebarOpen
 
@@ -1239,6 +1342,7 @@ export default function App() {
         Number(state.authModalOpen) +
         Number(state.modelPickerOpen) +
         Number(state.liveVoiceOpen) +
+        Number(state.projectModalOpen) +
         Number(state.settingsOpen) +
         Number(state.mobileSidebarOpen)
       const closed = dismissTopOverlay()
@@ -1350,10 +1454,12 @@ export default function App() {
           }
           // Pause cloud overwrite while a turn is actively streaming so sync never wipes in-progress text
           if (isSendingRef.current) return
+          const map = loadChatProjectMap()
           const normalized = sortConversations(
             data.map((chat) => ({
               ...chat,
               model: getValidModelId(chat.model),
+              projectId: map[chat.id] || null,
             })),
           )
           // Populate sidebar only — never wipe IndexedDB/in-memory docs or auto-switch away from fresh chat
@@ -1364,12 +1470,30 @@ export default function App() {
             setIsSyncingCloud(false)
           }
         })
+
+      // Gracefully sync Projects & Memories (falls back to local mirrors if SQL migration hasn't run)
+      fetchCloudProjects(nextUserId).then(({ data: cloudProjects, unavailable }) => {
+        if (authSyncTokenRef.current !== syncToken || unavailable) return
+        if (cloudProjects.length > 0) {
+          setProjects(cloudProjects)
+        }
+      })
+      fetchCloudMemories(nextUserId).then(({ data: cloudMemories, unavailable }) => {
+        if (authSyncTokenRef.current !== syncToken || unavailable) return
+        if (cloudMemories.length > 0) {
+          setMemories(cloudMemories)
+        }
+      })
       return
     }
 
     // Signed out: restore localStorage conversations for the sidebar only (stay on fresh chat)
     if (!isSendingRef.current) {
-      const localChats = loadConversations()
+      const map = loadChatProjectMap()
+      const localChats = loadConversations().map((c) => ({
+        ...c,
+        projectId: c.projectId || map[c.id] || null,
+      }))
       setConversations(localChats)
     }
     if (previousUserId) {
@@ -1414,6 +1538,7 @@ export default function App() {
           title: chat.title,
           model: chat.model,
           archived: Boolean(chat.archived),
+          projectId: chat.projectId || null,
           updatedAt: chat.updatedAt,
           messages: chat.messages.map((msg) => {
             const safeAttachments = Array.isArray(msg.attachments)
@@ -1429,6 +1554,7 @@ export default function App() {
             return {
               ...msg,
               streaming: false,
+              searchingWeb: false,
               ...(safeAttachments ? { attachments: safeAttachments } : {}),
             }
           }),
@@ -1447,6 +1573,30 @@ export default function App() {
       // Ignore storage errors
     }
   }, [settings])
+
+  // Persist Projects, chat-project mapping, and Memory preferences locally
+  useEffect(() => {
+    saveProjectsLocal(projects)
+  }, [projects])
+
+  useEffect(() => {
+    saveChatProjectMap(chatProjectMap)
+  }, [chatProjectMap])
+
+  useEffect(() => {
+    saveMemoriesLocal(memories)
+  }, [memories])
+
+  useEffect(() => {
+    saveMemoryEnabledLocal(memoryEnabled)
+  }, [memoryEnabled])
+
+  // Auto-dismiss memory saved notice after 2.6s
+  useEffect(() => {
+    if (!memoryNotice) return
+    const timer = setTimeout(() => setMemoryNotice(''), 2600)
+    return () => clearTimeout(timer)
+  }, [memoryNotice])
 
   // Persist user nickname to localStorage
   useEffect(() => {
@@ -1664,6 +1814,12 @@ export default function App() {
         setInput('')
       }
       setConversations((prev) => prev.filter((chat) => chat.id !== chatId))
+      setChatProjectMap((prev) => {
+        if (!(chatId in prev)) return prev
+        const next = { ...prev }
+        delete next[chatId]
+        return next
+      })
       chatDocsRef.current.delete(chatId)
       deleteChatDocs(chatId)
       if (userIdRef.current) {
@@ -1672,6 +1828,180 @@ export default function App() {
     },
     [activeChatId],
   )
+
+  const handleOpenNewProject = useCallback(() => {
+    setEditingProject(null)
+    setMobileSidebarOpen(false)
+    setProjectModalOpen(true)
+  }, [])
+
+  const handleEditProject = useCallback((proj) => {
+    setEditingProject(proj)
+    setMobileSidebarOpen(false)
+    setProjectModalOpen(true)
+  }, [])
+
+  const handleNewChatInProject = useCallback((projId) => {
+    abortControllerRef.current?.abort()
+    abortControllerRef.current = null
+    setIsStreaming(false)
+    setActiveProjectId(projId)
+    setActiveChatId(null)
+    setInput('')
+    setMobileSidebarOpen(false)
+    shouldAutoScrollRef.current = true
+    textareaRef.current?.focus()
+  }, [])
+
+  const handleSaveProject = useCallback(
+    async ({
+      id,
+      isEditing,
+      name,
+      description,
+      instructions,
+      keptFiles,
+      keptExistingDocs,
+      newDocs,
+      removedFileIds,
+    }) => {
+      const updatedAt = Date.now()
+      const uid = userIdRef.current
+
+      const uploadedNewMeta = []
+      const newDocsForIdb = []
+      for (const doc of newDocs) {
+        let storagePath = ''
+        if (uid) {
+          const uploaded = await uploadCloudProjectFile({
+            userId: uid,
+            projectId: id,
+            fileMeta: {
+              id: doc.id,
+              name: doc.name,
+              size: doc.size,
+              mimeType: doc.mimeType,
+            },
+            text: doc.text,
+            rawFile: doc.rawFile,
+          })
+          storagePath = uploaded.storagePath || ''
+        }
+        uploadedNewMeta.push({
+          id: doc.id,
+          name: doc.name,
+          size: doc.size,
+          mimeType: doc.mimeType,
+          storagePath,
+        })
+        newDocsForIdb.push({
+          id: doc.id,
+          name: doc.name,
+          type: 'document',
+          text: doc.text,
+          size: doc.size,
+        })
+      }
+
+      if (uid && Array.isArray(removedFileIds) && removedFileIds.length > 0) {
+        const oldProj = projects.find((p) => p.id === id)
+        for (const remId of removedFileIds) {
+          const oldFile = oldProj?.files?.find((f) => f.id === remId)
+          deleteCloudProjectFile({
+            userId: uid,
+            fileId: remId,
+            storagePath: oldFile?.storagePath || '',
+          })
+        }
+      }
+
+      const combinedMetaFiles = [...(keptFiles || []), ...uploadedNewMeta]
+      const combinedIdbDocs = [...(keptExistingDocs || []), ...newDocsForIdb]
+      await saveProjectFilesLocal(id, combinedIdbDocs)
+
+      const nextProject = {
+        id,
+        name,
+        description,
+        instructions,
+        files: combinedMetaFiles,
+        updatedAt,
+      }
+
+      setProjects((prev) =>
+        isEditing
+          ? prev.map((p) => (p.id === id ? nextProject : p))
+          : [nextProject, ...prev],
+      )
+      setActiveProjectId(id)
+      if (uid) {
+        upsertCloudProject(uid, nextProject)
+      }
+    },
+    [projects],
+  )
+
+  const handleDeleteProject = useCallback((projectId) => {
+    setProjects((prev) => prev.filter((p) => p.id !== projectId))
+    setActiveProjectId((prev) => (prev === projectId ? null : prev))
+    setConversations((prev) =>
+      prev.map((c) => (c.projectId === projectId ? { ...c, projectId: null } : c)),
+    )
+    setChatProjectMap((prev) => {
+      const next = { ...prev }
+      for (const [chatId, pId] of Object.entries(next)) {
+        if (pId === projectId) delete next[chatId]
+      }
+      return next
+    })
+    deleteProjectFilesLocal(projectId)
+    if (userIdRef.current) {
+      deleteCloudProject(userIdRef.current, projectId)
+    }
+  }, [])
+
+  const handleAddMemory = useCallback((rawContent) => {
+    const content = String(rawContent || '').replace(/\s+/g, ' ').trim().slice(0, 240)
+    if (!content) return
+    const item = {
+      id: createId(),
+      content,
+      category: 'general',
+      enabled: true,
+      updatedAt: Date.now(),
+    }
+    setMemories((prev) => [item, ...prev])
+    setMemoryNotice(`Saved to memory: "${content.length > 40 ? `${content.slice(0, 40)}…` : content}"`)
+    if (userIdRef.current) {
+      upsertCloudMemory(userIdRef.current, item)
+    }
+  }, [])
+
+  const handleUpdateMemory = useCallback((memoryId, patch) => {
+    const updatedAt = Date.now()
+    let updatedItem = null
+    setMemories((prev) =>
+      prev.map((m) => {
+        if (m.id !== memoryId) return m
+        updatedItem = { ...m, ...patch, updatedAt }
+        return updatedItem
+      }),
+    )
+    if (userIdRef.current && updatedItem) {
+      upsertCloudMemory(userIdRef.current, updatedItem)
+    }
+  }, [])
+
+  const handleDeleteMemory = useCallback((memoryId) => {
+    setMemories((prev) => prev.filter((m) => m.id !== memoryId))
+    if (userIdRef.current) {
+      deleteCloudMemory(userIdRef.current, memoryId)
+    }
+  }, [])
+
+  const handleToggleMemoryEnabled = useCallback((next) => {
+    setMemoryEnabled(Boolean(next))
+  }, [])
 
   const handleUpdateSettings = useCallback((patch) => {
     setSettings((prev) => ({
@@ -1867,6 +2197,21 @@ export default function App() {
       const trimmed = String(rawText || '').trim()
       if ((!trimmed && !hasAttachments) || isStreaming || uploadingFileName) return
 
+      // Intercept /remember <fact> command without calling the chat backend
+      const rememberMatch = !hasAttachments && !retryErrorMsgId && !overrideMessages
+        ? /^\/remember(?:\s+([\s\S]+))?$/i.exec(trimmed)
+        : null
+      if (rememberMatch) {
+        const fact = (rememberMatch[1] || '').trim()
+        if (fact) {
+          handleAddMemory(fact)
+          setInput('')
+        } else {
+          setMemoryNotice('Usage: /remember <fact you want me to remember>')
+        }
+        return
+      }
+
       isSendingRef.current = true
 
       const content =
@@ -1901,6 +2246,17 @@ export default function App() {
       const existingChat = activeChatId
         ? conversations.find((c) => c.id === activeChatId)
         : null
+      const targetProjectId = existingChat?.projectId || activeProjectId || null
+      const targetProject = targetProjectId
+        ? projects.find((p) => p.id === targetProjectId) || null
+        : null
+      if (targetProjectId && (!existingChat || existingChat.projectId !== targetProjectId)) {
+        setChatProjectMap((prev) =>
+          prev[targetChatId] === targetProjectId
+            ? prev
+            : { ...prev, [targetChatId]: targetProjectId },
+        )
+      }
       const priorMessages = overrideMessages
         ? overrideMessages
         : (existingChat?.messages || []).filter((m) => m.id !== retryErrorMsgId)
@@ -1958,6 +2314,7 @@ export default function App() {
               id: targetChatId,
               title: conversationTitle,
               model,
+              projectId: targetProjectId,
               updatedAt: now,
               messages: [userMessage, quotaReply],
             },
@@ -2039,6 +2396,7 @@ export default function App() {
           id: targetChatId,
           title: conversationTitle,
           model,
+          projectId: targetProjectId,
           updatedAt: now,
           messages: [userMessage, assistantMessage],
         }
@@ -2091,6 +2449,22 @@ export default function App() {
       let modelUsed = model
       let flushRafId = null
 
+      // Load pinned reference files for the active project from IndexedDB
+      let projectContextPayload = null
+      if (targetProject) {
+        const projFiles = await getProjectFilesLocal(targetProject.id)
+        projectContextPayload = {
+          name: targetProject.name,
+          instructions: targetProject.instructions || '',
+          files: projFiles.map((f) => ({ name: f.name, text: f.text })),
+        }
+      }
+      const activeMemoriesPayload = memoryEnabled
+        ? memories
+            .filter((m) => m.enabled !== false && m.content?.trim())
+            .map((m) => ({ content: m.content, enabled: true }))
+        : []
+
       try {
         const response = await fetch(`${API_BASE}/api/chat`, {
           method: 'POST',
@@ -2101,6 +2475,9 @@ export default function App() {
             systemPrompt: settings.systemPrompt.trim() || DEFAULT_SYSTEM_PROMPT,
             temperature: settings.temperature,
             nickname: sanitizeNickname(nickname),
+            ...(webSearchEnabled ? { webSearch: true } : {}),
+            ...(activeMemoriesPayload.length > 0 ? { memories: activeMemoriesPayload } : {}),
+            ...(projectContextPayload ? { projectContext: projectContextPayload } : {}),
             ...(documentContext.length > 0 ? { documentContext } : {}),
             ...(hasAttachments
               ? {
@@ -2247,6 +2624,31 @@ export default function App() {
               modelUsed = parsed.meta.modelUsed
             }
 
+            if (parsed?.type === 'tool.started' && parsed?.tool === 'web_search') {
+              updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
+                ...msg,
+                searchingWeb: true,
+              }))
+              return
+            }
+
+            if (parsed?.type === 'citations' && Array.isArray(parsed?.sources)) {
+              const incomingSources = parsed.sources
+              updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
+                ...msg,
+                sources: incomingSources,
+              }))
+              return
+            }
+
+            if (parsed?.type === 'tool.completed' && parsed?.tool === 'web_search') {
+              updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
+                ...msg,
+                searchingWeb: false,
+              }))
+              return
+            }
+
             if (parsed?.error) {
               streamError = parsed.error
               return
@@ -2285,6 +2687,7 @@ export default function App() {
           updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
             ...msg,
             streaming: false,
+            searchingWeb: false,
             isError: !accumulated,
             retryText: content,
             error: accumulated ? streamError : undefined,
@@ -2337,6 +2740,7 @@ export default function App() {
           updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
             ...msg,
             streaming: false,
+            searchingWeb: false,
             content: accumulated,
           }))
           if (syncUserId) {
@@ -2477,15 +2881,21 @@ export default function App() {
     },
     [
       activeChatId,
+      activeProjectId,
       attachments,
       conversations,
+      handleAddMemory,
       isStreaming,
+      memories,
+      memoryEnabled,
       model,
       nickname,
+      projects,
       quotaMap,
       settings,
       updateAssistantMessage,
       uploadingFileName,
+      webSearchEnabled,
     ],
   )
 
@@ -2636,6 +3046,10 @@ export default function App() {
   }
 
   const statusMeta = getStatusMeta(health)
+  const activeProjectForHeader = (() => {
+    const pid = activeConversation?.projectId || activeProjectId
+    return pid ? projects.find((p) => p.id === pid) || null : null
+  })()
   const activeChatDocs =
     activeChatId && loadedChatDocs.chatId === activeChatId
       ? loadedChatDocs.docs
@@ -2653,6 +3067,8 @@ export default function App() {
       <ChatSidebar
         conversations={conversations}
         activeChatId={activeChatId}
+        projects={projects}
+        activeProjectId={activeProjectId}
         desktopOpen={desktopSidebarOpen}
         mobileOpen={mobileSidebarOpen}
         user={user}
@@ -2661,6 +3077,10 @@ export default function App() {
         onCloseMobile={() => setMobileSidebarOpen(false)}
         onSelectChat={handleSelectChat}
         onNewChat={handleNewChat}
+        onNewChatInProject={handleNewChatInProject}
+        onSelectProject={setActiveProjectId}
+        onOpenNewProject={handleOpenNewProject}
+        onEditProject={handleEditProject}
         onRenameChat={handleRenameChat}
         onToggleArchiveChat={handleToggleArchiveChat}
         onExportChat={handleExportChat}
@@ -2707,6 +3127,19 @@ export default function App() {
                 aria-label={statusMeta.title}
                 className={`inline-block h-2 w-2 shrink-0 rounded-full ${statusMeta.dotClass}`}
               />
+
+              {/* Subtle active project badge */}
+              {activeProjectForHeader && (
+                <button
+                  type="button"
+                  onClick={() => handleEditProject(activeProjectForHeader)}
+                  title={`Project: ${activeProjectForHeader.name}`}
+                  className="hidden max-w-[140px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#0A0A0A] px-2.5 py-1 text-[11px] font-medium text-white/80 transition hover:border-white/35 hover:text-white sm:inline-flex"
+                >
+                  <Folder className="h-3 w-3 shrink-0 text-white/70" />
+                  <span className="truncate">{activeProjectForHeader.name}</span>
+                </button>
+              )}
             </div>
 
             <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 sm:gap-2">
@@ -2796,6 +3229,7 @@ export default function App() {
                     onEditResend={handleEditResend}
                     onRegenerate={handleRegenerateMessage}
                     onFeedback={handleFeedbackMessage}
+                    onRemember={handleAddMemory}
                     onSwitchModel={handleOpenModelPicker}
                   />
                 ))}
@@ -2815,6 +3249,24 @@ export default function App() {
               accept=".pdf,.docx,.txt,.md,.csv,.json,.xml,.html,.css,.js,.jsx,.ts,.tsx,.py,.java,.c,.cpp,.sql,.log,image/*"
               className="hidden"
             />
+
+            {/* Memory saved confirmation notice */}
+            {memoryNotice && (
+              <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-white/[0.18] bg-[#0A0A0A] px-3 py-1.5 text-xs text-white/90 animate-fade-up">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <Bookmark className="h-3.5 w-3.5 shrink-0 text-white" />
+                  <span className="truncate">{memoryNotice}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMemoryNotice('')}
+                  aria-label="Dismiss memory notice"
+                  className="shrink-0 text-white/45 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
 
             {/* Voice recording / transcribing / error indicator */}
             {(isDictating || isTranscribing || voiceError) && (
@@ -2952,6 +3404,24 @@ export default function App() {
                 className="max-h-[160px] min-h-[40px] min-w-0 flex-1 resize-none bg-transparent px-1 py-2 text-base leading-relaxed text-white placeholder-white/40 outline-none sm:max-h-[180px] sm:px-2 sm:text-[15px]"
               />
 
+              {/* Web Search toggle pill */}
+              <button
+                type="button"
+                onClick={() => setWebSearchEnabled((prev) => !prev)}
+                disabled={isStreaming}
+                aria-pressed={webSearchEnabled}
+                title={webSearchEnabled ? 'Web search enabled' : 'Enable web search'}
+                aria-label={webSearchEnabled ? 'Disable web search' : 'Enable web search'}
+                className={`flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition active:scale-[0.95] disabled:cursor-not-allowed disabled:opacity-40 ${
+                  webSearchEnabled
+                    ? 'border-white bg-white text-black'
+                    : 'border-white/[0.14] bg-transparent text-white/60 hover:border-white/30 hover:text-white'
+                }`}
+              >
+                <Globe className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">Web</span>
+              </button>
+
               {/* Voice dictation mic button (MediaRecorder + Groq Whisper) */}
               <button
                 type="button"
@@ -3038,6 +3508,8 @@ export default function App() {
         user={user}
         nickname={nickname}
         appBuild={APP_BUILD}
+        memories={memories}
+        memoryEnabled={memoryEnabled}
         isSupabaseConfigured={isSupabaseConfigured}
         isCloudSynced={Boolean(user)}
         deleteConfirmOpenExternal={deleteConfirmOpen}
@@ -3048,11 +3520,28 @@ export default function App() {
         }}
         onUpdateSettings={handleUpdateSettings}
         onSaveNickname={handleSaveNickname}
+        onToggleMemoryEnabled={handleToggleMemoryEnabled}
+        onAddMemory={handleAddMemory}
+        onUpdateMemory={handleUpdateMemory}
+        onDeleteMemory={handleDeleteMemory}
         onSelectAgent={handleSelectAgent}
         onClearAllChats={handleClearAllChats}
         onOpenAuth={openAuthModal}
         onSignOut={handleSignOut}
         onDeleteAccount={handleDeleteAccount}
+      />
+
+      {/* Project create / edit modal (portaled z-[9999]) */}
+      <ProjectModal
+        isOpen={projectModalOpen}
+        project={editingProject}
+        apiBase={API_BASE}
+        onClose={() => {
+          setProjectModalOpen(false)
+          setEditingProject(null)
+        }}
+        onSave={handleSaveProject}
+        onDelete={handleDeleteProject}
       />
 
       {/* Supabase Auth modal */}

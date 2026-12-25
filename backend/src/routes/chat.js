@@ -22,12 +22,17 @@ import {
   formatIstDateTime,
   getLanguageDirective,
 } from "../services/languageMirror.js";
+import { buildPersonalizationContext } from "../services/memoryPrompt.js";
 import {
   buildAttemptSequence,
   classifyError,
   getClientForProvider,
   getGroqClient,
 } from "../services/providers.js";
+import {
+  formatSourcesForPrompt,
+  runWebSearch,
+} from "../services/webSearch.js";
 import {
   REFUSAL_CHECK_MAX_LEN_DOC,
   REFUSAL_CHECK_MAX_LEN_NORMAL,
@@ -134,6 +139,9 @@ router.post("/chat", async (req, res) => {
     attachments,
     documentContext,
     conversationSummary,
+    webSearch,
+    memories,
+    projectContext,
   } = req.body ?? {};
 
   if (!Array.isArray(messages) || messages.length === 0) {
@@ -187,7 +195,13 @@ router.post("/chat", async (req, res) => {
   }
   for (const att of rawAttachments) pushDoc(att);
 
-  const hasDocuments = activeDocs.length > 0;
+  const hasProjectFiles = Boolean(
+    Array.isArray(projectContext?.files) &&
+      projectContext.files.some(
+        (f) => f && typeof f.text === "string" && f.text.trim().length > 0
+      )
+  );
+  const hasDocuments = activeDocs.length > 0 || hasProjectFiles;
 
   const imgAttachments = rawAttachments.filter(
     (att) =>
@@ -239,7 +253,6 @@ router.post("/chat", async (req, res) => {
   const summaryInstruction = rollingSummary
     ? `\n\nEarlier conversation context (summary):\n${rollingSummary}`
     : "";
-  const fullSystemPrompt = `Current date and time: ${formatIstDateTime()}\n\n${languageInstruction}\n\n${NO_TOOL_CALL_INSTRUCTION}${nicknameInstruction}${studyInstruction}${summaryInstruction}\n\n${customPrompt}`;
 
   const numericTemperature =
     typeof temperature === "number"
@@ -251,9 +264,93 @@ router.post("/chat", async (req, res) => {
     ? Math.min(2, Math.max(0, numericTemperature))
     : 0.7;
 
+  const controller = new AbortController();
+  let tokensSent = false;
+
+  res.once("close", () => {
+    if (!res.writableEnded) {
+      controller.abort();
+    }
+  });
+
+  const openSseStream = () => {
+    if (res.headersSent) return;
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders?.();
+  };
+
+  let webSearchBlock = "";
+  if (webSearch === true && typeof lastUserQuery === "string" && lastUserQuery.trim()) {
+    openSseStream();
+    const cleanQuery = lastUserQuery.replace(/\s+/g, " ").trim().slice(0, 260);
+    res.write(
+      `data: ${JSON.stringify({
+        type: "tool.started",
+        tool: "web_search",
+        query: cleanQuery,
+      })}\n\n`
+    );
+    try {
+      const searchResult = await runWebSearch(cleanQuery, { maxResults: 5 });
+      if (controller.signal.aborted || res.writableEnded) {
+        return;
+      }
+      if (searchResult.sources.length > 0) {
+        res.write(
+          `data: ${JSON.stringify({
+            type: "citations",
+            sources: searchResult.sources,
+          })}\n\n`
+        );
+        webSearchBlock = formatSourcesForPrompt(searchResult.sources);
+      }
+      res.write(
+        `data: ${JSON.stringify({
+          type: "tool.completed",
+          tool: "web_search",
+          provider: searchResult.provider,
+        })}\n\n`
+      );
+    } catch {
+      if (!controller.signal.aborted && !res.writableEnded) {
+        res.write(
+          `data: ${JSON.stringify({
+            type: "tool.completed",
+            tool: "web_search",
+            provider: "fallback",
+          })}\n\n`
+        );
+      }
+    }
+  }
+
+  const webSearchInstruction = webSearchBlock ? `\n\n${webSearchBlock}` : "";
+
   const buildUpstreamMessages = (maxDocCharsBudget) => {
+    const projectDocBudget = hasProjectFiles
+      ? activeDocs.length > 0
+        ? Math.floor(maxDocCharsBudget * 0.55)
+        : maxDocCharsBudget
+      : 0;
+    const personalization = buildPersonalizationContext({
+      memories,
+      projectContext,
+      userQuery: lastUserQuery,
+      maxDocBudget: projectDocBudget,
+    });
+    const personalizationInstruction = personalization.systemBlock
+      ? `\n\n${personalization.systemBlock}`
+      : "";
+    const fullSystemPrompt = `Current date and time: ${formatIstDateTime()}\n\n${languageInstruction}\n\n${NO_TOOL_CALL_INSTRUCTION}${nicknameInstruction}${studyInstruction}${personalizationInstruction}${webSearchInstruction}${summaryInstruction}\n\n${customPrompt}`;
+
+    const usedProjectChars = personalization.projectDocs.reduce(
+      (sum, doc) => sum + doc.text.length,
+      0
+    );
     const injectedDocKeys = new Set();
-    let remainingDocChars = maxDocCharsBudget;
+    let remainingDocChars = Math.max(0, maxDocCharsBudget - usedProjectChars);
 
     const formatDocsBlock = (docs) => {
       const blocks = [];
@@ -340,27 +437,17 @@ router.post("/chat", async (req, res) => {
       }
     }
 
+    if (personalization.projectFilesBlock) {
+      messagesList.unshift({
+        role: "user",
+        content: `Reference files pinned to this project:\n\n${personalization.projectFilesBlock}`,
+      });
+    }
+
     return [
       { role: "system", content: fullSystemPrompt },
       ...mergeConsecutiveSameRoleMessages(messagesList),
     ];
-  };
-
-  const controller = new AbortController();
-  let tokensSent = false;
-
-  res.once("close", () => {
-    if (!res.writableEnded) {
-      controller.abort();
-    }
-  });
-
-  const openSseStream = () => {
-    if (res.headersSent) return;
-    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-    res.setHeader("Cache-Control", "no-cache, no-transform");
-    res.setHeader("Connection", "keep-alive");
-    res.flushHeaders?.();
   };
 
   const streamAttempt = async (target, fallbackFrom = null) => {

@@ -7,6 +7,7 @@ const router = Router();
 router.get("/health", (_req, res) => {
   const groqConfigured = Boolean(process.env.GROQ_API_KEY?.trim());
   const openrouterConfigured = Boolean(process.env.OPENROUTER_API_KEY?.trim());
+  const webSearchConfigured = Boolean(process.env.TAVILY_API_KEY?.trim());
   res.json({
     status: "ok",
     app: "ONE7 AI",
@@ -14,6 +15,7 @@ router.get("/health", (_req, res) => {
     keyConfigured: groqConfigured || openrouterConfigured,
     groqConfigured,
     openrouterConfigured,
+    webSearchConfigured,
   });
 });
 
