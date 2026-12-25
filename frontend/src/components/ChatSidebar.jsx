@@ -20,6 +20,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { hapticWarning } from '../services/nativeBridge'
 
 function formatRelativeTime(timestamp) {
   if (!timestamp) return ''
@@ -270,6 +271,7 @@ export default function ChatSidebar({
             type="button"
             onClick={(e) => {
               e.stopPropagation()
+              hapticWarning()
               onDeleteChat(chat.id)
             }}
             title={`Delete "${chat.title || 'New Chat'}"`}

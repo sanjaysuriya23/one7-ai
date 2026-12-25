@@ -23,6 +23,7 @@ import {
   RefreshCw,
   RotateCcw,
   Settings,
+  Share2,
   Square,
   ThumbsDown,
   ThumbsUp,
@@ -100,10 +101,18 @@ import {
   getMicrophoneErrorMessage,
   getPreferredAudioMimeType,
   isMediaRecorderSupported,
-  isSpeechSynthesisSupported,
+} from './lib/voice'
+import {
+  exportConversationFile,
+  hapticLight,
+  hapticMedium,
+  hapticSuccess,
+  hapticWarning,
+  isSpeechSupported,
+  shareMessageText,
   speakText,
   stopSpeaking,
-} from './lib/voice'
+} from './services/nativeBridge'
 
 const DEFAULT_DOCUMENT_PROMPT = 'Analyze this file and summarize the key points.'
 const DEFAULT_IMAGE_PROMPT = 'Analyze this image and describe the key details clearly.'
@@ -162,7 +171,7 @@ async function compressImageIfNeeded(file) {
   })
 }
 
-const APP_BUILD = '2026.12.25-r1'
+const APP_BUILD = '2026.12.25-r2'
 const DEFAULT_API_BASE = import.meta.env.PROD
   ? 'https://one7-ai-api.onrender.com'
   : 'http://localhost:5000'
@@ -186,6 +195,7 @@ const ChatMessageRow = memo(function ChatMessageRow({
   isStreaming,
   canSpeak,
   onCopy,
+  onShare,
   onSpeak,
   onRetry,
   onEditResend,
@@ -481,6 +491,17 @@ const ChatMessageRow = memo(function ChatMessageRow({
                 )}
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => onShare?.(msg.content)}
+              title="Share response"
+              aria-label="Share response"
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-white/45 transition hover:bg-[#141414] hover:text-white"
+            >
+              <Share2 className="h-3 w-3" />
+              <span>Share</span>
+            </button>
 
             <button
               type="button"
@@ -1181,6 +1202,7 @@ export default function App() {
   const handleToggleDictation = useCallback(() => {
     setVoiceError('')
     if (isTranscribing) return
+    hapticMedium()
     if (isDictating) {
       stopAudioRecording({ cancel: false })
       return
@@ -1190,8 +1212,9 @@ export default function App() {
 
   const handleSpeakMessage = useCallback(
     (msgId, text) => {
+      hapticLight()
       if (speakingMessageId === msgId) {
-        stopSpeaking()
+        void stopSpeaking()
         setSpeakingMessageId(null)
         return
       }
@@ -1209,7 +1232,16 @@ export default function App() {
     [speakingMessageId],
   )
 
+  const handleShareMessage = useCallback(async (text) => {
+    hapticLight()
+    const result = await shareMessageText('ONE7 AI', text)
+    if (result?.method === 'clipboard') {
+      setMemoryNotice('Response copied to clipboard.')
+    }
+  }, [])
+
   const handleOpenLiveVoice = useCallback(() => {
+    hapticMedium()
     setVoiceError('')
     setIsDictating(false)
     setLiveReplyPreview('')
@@ -1222,7 +1254,7 @@ export default function App() {
     liveVoiceOpenRef.current = false
     setLiveVoiceOpen(false)
     stopAudioRecording({ cancel: true })
-    stopSpeaking()
+    void stopSpeaking()
     setSpeakingMessageId(null)
     setLiveVoiceState('idle')
     setLiveTranscript('')
@@ -1762,6 +1794,7 @@ export default function App() {
   }, [])
 
   const handleStop = useCallback(() => {
+    hapticLight()
     abortControllerRef.current?.abort()
   }, [])
 
@@ -1942,6 +1975,7 @@ export default function App() {
   )
 
   const handleDeleteProject = useCallback((projectId) => {
+    hapticWarning()
     setProjects((prev) => prev.filter((p) => p.id !== projectId))
     setActiveProjectId((prev) => (prev === projectId ? null : prev))
     setConversations((prev) =>
@@ -1963,6 +1997,7 @@ export default function App() {
   const handleAddMemory = useCallback((rawContent) => {
     const content = String(rawContent || '').replace(/\s+/g, ' ').trim().slice(0, 240)
     if (!content) return
+    hapticSuccess()
     const item = {
       id: createId(),
       content,
@@ -1993,6 +2028,7 @@ export default function App() {
   }, [])
 
   const handleDeleteMemory = useCallback((memoryId) => {
+    hapticWarning()
     setMemories((prev) => prev.filter((m) => m.id !== memoryId))
     if (userIdRef.current) {
       deleteCloudMemory(userIdRef.current, memoryId)
@@ -2040,6 +2076,7 @@ export default function App() {
   )
 
   const handleClearAllChats = useCallback(() => {
+    hapticWarning()
     abortControllerRef.current?.abort()
     abortControllerRef.current = null
     setIsStreaming(false)
@@ -2139,6 +2176,7 @@ export default function App() {
 
   const handleModelChange = useCallback(
     (nextModel) => {
+      hapticLight()
       setModel(nextModel)
       if (activeChatId) {
         setConversations((prev) =>
@@ -2162,6 +2200,7 @@ export default function App() {
   const handleCopy = useCallback(async (id, text) => {
     try {
       await navigator.clipboard.writeText(text)
+      hapticLight()
       setCopiedId(id)
       setTimeout(() => {
         setCopiedId((prev) => (prev === id ? null : prev))
@@ -2213,6 +2252,7 @@ export default function App() {
       }
 
       isSendingRef.current = true
+      hapticLight()
 
       const content =
         trimmed ||
@@ -2786,7 +2826,7 @@ export default function App() {
 
           if (liveVoiceOpenRef.current) {
             setLiveReplyPreview(accumulated)
-            if (!voiceMutedRef.current && isSpeechSynthesisSupported()) {
+            if (!voiceMutedRef.current && isSpeechSupported()) {
               setLiveVoiceState('speaking')
               speakText(accumulated, {
                 onStart: () => setSpeakingMessageId(assistantMessage.id),
@@ -2992,7 +3032,7 @@ export default function App() {
   }, [])
 
   const handleExportChat = useCallback(
-    (chatId, format = 'md') => {
+    async (chatId, format = 'md') => {
       const target = conversations.find((c) => c.id === chatId)
       if (!target || target.messages.length === 0) return
       const title = target.title || 'ONE7 AI Chat'
@@ -3014,15 +3054,14 @@ export default function App() {
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '')
         .slice(0, 40) || 'one7-chat'
-      const blob = new Blob([lines.join('\n')], { type: mime })
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = `${slug}.${format}`
-      document.body.appendChild(anchor)
-      anchor.click()
-      anchor.remove()
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      const result = await exportConversationFile(
+        `${slug}.${format}`,
+        lines.join('\n'),
+        mime,
+      )
+      if (result?.exported) {
+        hapticSuccess()
+      }
     },
     [conversations],
   )
@@ -3031,7 +3070,7 @@ export default function App() {
     setModelPickerOpen(true)
   }, [])
 
-  const speechSynthAvailable = isSpeechSynthesisSupported()
+  const speechSynthAvailable = isSpeechSupported()
 
   const handleSubmit = (e) => {
     e.preventDefault()
@@ -3224,6 +3263,7 @@ export default function App() {
                     isStreaming={isStreaming}
                     canSpeak={speechSynthAvailable}
                     onCopy={handleCopy}
+                    onShare={handleShareMessage}
                     onSpeak={handleSpeakMessage}
                     onRetry={handleRetryMessage}
                     onEditResend={handleEditResend}
@@ -3407,7 +3447,10 @@ export default function App() {
               {/* Web Search toggle pill */}
               <button
                 type="button"
-                onClick={() => setWebSearchEnabled((prev) => !prev)}
+                onClick={() => {
+                  hapticLight()
+                  setWebSearchEnabled((prev) => !prev)
+                }}
                 disabled={isStreaming}
                 aria-pressed={webSearchEnabled}
                 title={webSearchEnabled ? 'Web search enabled' : 'Enable web search'}

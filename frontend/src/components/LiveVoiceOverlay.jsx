@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { AlertCircle, Mic, MicOff, Square, Volume2, VolumeX, X } from 'lucide-react'
+import { hapticLight, hapticMedium, stopSpeaking } from '../services/nativeBridge'
 
 const STATE_LABELS = {
   idle: 'Tap the mic to speak',
@@ -26,13 +27,43 @@ export default function LiveVoiceOverlay({
   useEffect(() => {
     if (!isOpen) return
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') {
+        void stopSpeaking()
+        onClose()
+      }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isOpen, onClose])
 
   if (!isOpen) return null
+
+  const handleCloseClick = () => {
+    hapticLight()
+    void stopSpeaking()
+    onClose()
+  }
+
+  const handlePrimaryClick = () => {
+    hapticMedium()
+    if (voiceState === 'speaking') {
+      void stopSpeaking()
+    }
+    onPrimaryAction()
+  }
+
+  const handleOrbTap = () => {
+    if (voiceState === 'speaking' || voiceState === 'listening') {
+      hapticMedium()
+      if (voiceState === 'speaking') {
+        void stopSpeaking()
+      }
+      onPrimaryAction()
+    } else if (voiceState === 'idle' || voiceState === 'error') {
+      hapticMedium()
+      onPrimaryAction()
+    }
+  }
 
   const statusLabel = STATE_LABELS[voiceState] || 'Live Voice'
   const isListening = voiceState === 'listening'
@@ -64,7 +95,7 @@ export default function LiveVoiceOverlay({
 
         <button
           type="button"
-          onClick={onClose}
+          onClick={handleCloseClick}
           aria-label="Exit live voice mode"
           className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.14] bg-[#0A0A0A] text-white/75 transition hover:bg-white hover:text-black"
         >
@@ -98,9 +129,18 @@ export default function LiveVoiceOverlay({
             />
           )}
 
-          {/* Core monochrome orb */}
-          <div
-            className={`relative flex h-28 w-28 items-center justify-center rounded-full border transition-all duration-300 sm:h-32 sm:w-32 ${
+          {/* Core monochrome orb (tap to interrupt when speaking or start/stop listening) */}
+          <button
+            type="button"
+            onClick={handleOrbTap}
+            aria-label={
+              isSpeaking
+                ? 'Interrupt AI speech'
+                : isListening
+                  ? 'Stop listening'
+                  : 'Start listening'
+            }
+            className={`relative flex h-28 w-28 items-center justify-center rounded-full border transition-all duration-300 active:scale-[0.96] sm:h-32 sm:w-32 ${
               isListening
                 ? 'border-white bg-white text-black shadow-[0_0_70px_-10px_rgba(255,255,255,0.55)] animate-voice-breath'
                 : isSpeaking
@@ -147,7 +187,7 @@ export default function LiveVoiceOverlay({
             ) : (
               <Mic className="h-8 w-8" />
             )}
-          </div>
+          </button>
         </div>
 
         <p className="mt-4 text-sm font-medium tracking-wide text-white">
@@ -211,7 +251,13 @@ export default function LiveVoiceOverlay({
         <div className="flex items-center gap-5">
           <button
             type="button"
-            onClick={onToggleMute}
+            onClick={() => {
+              hapticLight()
+              if (!muted && voiceState === 'speaking') {
+                void stopSpeaking()
+              }
+              onToggleMute()
+            }}
             aria-label={muted ? 'Unmute voice replies' : 'Mute voice replies'}
             title={muted ? 'Unmute replies' : 'Mute replies'}
             className={`inline-flex h-12 w-12 items-center justify-center rounded-full border transition ${
@@ -225,7 +271,7 @@ export default function LiveVoiceOverlay({
 
           <button
             type="button"
-            onClick={onPrimaryAction}
+            onClick={handlePrimaryClick}
             aria-label={
               isListening
                 ? 'Stop listening'
@@ -250,7 +296,7 @@ export default function LiveVoiceOverlay({
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCloseClick}
             aria-label="Close voice mode"
             title="Close"
             className="inline-flex h-12 w-12 items-center justify-center rounded-full border border-white/[0.16] bg-[#0A0A0A] text-white/80 transition hover:bg-white hover:text-black"
