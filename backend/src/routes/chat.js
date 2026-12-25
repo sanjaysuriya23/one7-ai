@@ -7,8 +7,7 @@ import {
   MAX_EXTRACTED_DOC_CHARS,
   MAX_GROQ_DOC_CHARS,
   MAX_HISTORY_MESSAGES,
-  NO_TOOL_CALL_INSTRUCTION,
-  STUDY_DOC_INSTRUCTION,
+  SSE_KEEPALIVE_INTERVAL_MS,
   SYSTEM_PROMPT,
   VISION_FIRST_TOKEN_TIMEOUT_MS,
 } from "../config/models.js";
@@ -18,10 +17,7 @@ import {
   sanitizeNickname,
   sliceDocumentSmartly,
 } from "../services/docSlicer.js";
-import {
-  formatIstDateTime,
-  getLanguageDirective,
-} from "../services/languageMirror.js";
+import { formatIstDateTime } from "../services/languageMirror.js";
 import { buildPersonalizationContext } from "../services/memoryPrompt.js";
 import {
   buildAttemptSequence,
@@ -29,6 +25,11 @@ import {
   getClientForProvider,
   getGroqClient,
 } from "../services/providers.js";
+import {
+  buildReplySystemPrompt,
+  createThinkBlockStripper,
+} from "../services/replyEngine.js";
+import { resolveConversationStyle } from "../services/styleManager.js";
 import {
   formatSourcesForPrompt,
   runWebSearch,
@@ -142,6 +143,7 @@ router.post("/chat", async (req, res) => {
     webSearch,
     memories,
     projectContext,
+    stylePrefs,
   } = req.body ?? {};
 
   if (!Array.isArray(messages) || messages.length === 0) {
@@ -240,19 +242,18 @@ router.post("/chat", async (req, res) => {
 
   const lastUserQuery =
     [...rawRecent].reverse().find((m) => m.role === "user")?.content || "";
-  const { directive: languageInstruction } = getLanguageDirective(lastUserQuery);
+  const { style: conversationStyle, analysis: languageAnalysis } =
+    resolveConversationStyle({
+      latestMessage: lastUserQuery,
+      history: rawRecent,
+      userStylePrefs: stylePrefs,
+      memories,
+    });
   const customPrompt =
     typeof systemPrompt === "string" && systemPrompt.trim()
       ? systemPrompt.trim()
       : SYSTEM_PROMPT;
   const cleanNickname = sanitizeNickname(nickname);
-  const nicknameInstruction = cleanNickname
-    ? `\n\nThe user's nickname is "${cleanNickname}". Address the user naturally using their nickname "${cleanNickname}" in your response (once naturally, without repeating it awkwardly).`
-    : "";
-  const studyInstruction = hasDocuments ? `\n\n${STUDY_DOC_INSTRUCTION}` : "";
-  const summaryInstruction = rollingSummary
-    ? `\n\nEarlier conversation context (summary):\n${rollingSummary}`
-    : "";
 
   const numericTemperature =
     typeof temperature === "number"
@@ -262,12 +263,21 @@ router.post("/chat", async (req, res) => {
         : NaN;
   const resolvedTemperature = Number.isFinite(numericTemperature)
     ? Math.min(2, Math.max(0, numericTemperature))
-    : 0.7;
+    : 0.55;
 
   const controller = new AbortController();
   let tokensSent = false;
+  let keepaliveTimer = null;
+
+  const clearKeepalive = () => {
+    if (keepaliveTimer) {
+      clearInterval(keepaliveTimer);
+      keepaliveTimer = null;
+    }
+  };
 
   res.once("close", () => {
+    clearKeepalive();
     if (!res.writableEnded) {
       controller.abort();
     }
@@ -279,7 +289,23 @@ router.post("/chat", async (req, res) => {
     res.setHeader("Cache-Control", "no-cache, no-transform");
     res.setHeader("Connection", "keep-alive");
     res.flushHeaders?.();
+    if (!keepaliveTimer) {
+      keepaliveTimer = setInterval(() => {
+        if (res.writableEnded || controller.signal.aborted) {
+          clearKeepalive();
+          return;
+        }
+        try {
+          res.write(": keepalive\n\n");
+        } catch {
+          clearKeepalive();
+        }
+      }, SSE_KEEPALIVE_INTERVAL_MS);
+    }
   };
+
+  // Flush headers & start keepalive immediately so Render/mobile proxies never drop cold starts
+  openSseStream();
 
   let webSearchBlock = "";
   if (webSearch === true && typeof lastUserQuery === "string" && lastUserQuery.trim()) {
@@ -340,10 +366,17 @@ router.post("/chat", async (req, res) => {
       userQuery: lastUserQuery,
       maxDocBudget: projectDocBudget,
     });
-    const personalizationInstruction = personalization.systemBlock
-      ? `\n\n${personalization.systemBlock}`
-      : "";
-    const fullSystemPrompt = `Current date and time: ${formatIstDateTime()}\n\n${languageInstruction}\n\n${NO_TOOL_CALL_INSTRUCTION}${nicknameInstruction}${studyInstruction}${personalizationInstruction}${webSearchInstruction}${summaryInstruction}\n\n${customPrompt}`;
+    const fullSystemPrompt = buildReplySystemPrompt({
+      istDateTime: formatIstDateTime(),
+      style: conversationStyle,
+      analysis: languageAnalysis,
+      nickname: cleanNickname,
+      customPrompt,
+      hasDocuments,
+      personalizationBlock: personalization.systemBlock,
+      webSearchBlock,
+      summaryBlock: rollingSummary,
+    });
 
     const usedProjectChars = personalization.projectDocs.reduce(
       (sum, doc) => sum + doc.text.length,
@@ -523,14 +556,16 @@ router.post("/chat", async (req, res) => {
         }
       }
 
-      // Smart refusal guard enabled on ALL chats (zero-latency flush as soon as token #1 diverges)
+      // Smart refusal guard + streaming <think>...</think> stripper enabled on ALL chats
       const refusalMaxLen = hasDocuments
         ? REFUSAL_CHECK_MAX_LEN_DOC
         : REFUSAL_CHECK_MAX_LEN_NORMAL;
+      const thinkStripper = createThinkBlockStripper();
       let refusalBuffer = "";
       let refusalBufferFlushed = false;
 
       const writeContentChunk = (textChunk) => {
+        if (!textChunk) return;
         if (!res.headersSent) {
           openSseStream();
         }
@@ -551,6 +586,37 @@ router.post("/chat", async (req, res) => {
         tokensSent = true;
       };
 
+      const handleVisibleText = (rawVisible) => {
+        if (!rawVisible) return;
+        if (!refusalBufferFlushed) {
+          refusalBuffer += rawVisible;
+          const normalizedBuf = normalizeApostrophes(refusalBuffer);
+          const mightBeRefusal = isRefusalPrefix(normalizedBuf);
+          if (!mightBeRefusal) {
+            refusalBufferFlushed = true;
+            writeContentChunk(refusalBuffer);
+            refusalBuffer = "";
+          } else if (normalizedBuf.length >= refusalMaxLen) {
+            if (isRefusalResponse(refusalBuffer)) {
+              console.warn(
+                `[ONE7 AI] Caught refusal prefix on ${target.fullId} — switching model family`
+              );
+              const refusalErr = new Error(
+                "Model produced a false-positive refusal."
+              );
+              refusalErr.code = "FALSE_POSITIVE_REFUSAL";
+              refusalErr.status = 503;
+              throw refusalErr;
+            }
+            refusalBufferFlushed = true;
+            writeContentChunk(refusalBuffer);
+            refusalBuffer = "";
+          }
+        } else {
+          writeContentChunk(rawVisible);
+        }
+      };
+
       for await (const chunk of stream) {
         if (controller.signal.aborted || res.writableEnded) {
           break;
@@ -564,43 +630,25 @@ router.post("/chat", async (req, res) => {
           throw streamErr;
         }
 
-        // Capture visible text content only (ignore reasoning-only delta tokens)
-        const content = chunk.choices?.[0]?.delta?.content;
-        if (typeof content === "string" && content.length > 0) {
-          clearTimeout(firstTokenTimer);
-          if (!refusalBufferFlushed) {
-            refusalBuffer += content;
-            const normalizedBuf = normalizeApostrophes(refusalBuffer);
-            const mightBeRefusal = isRefusalPrefix(normalizedBuf);
-            if (!mightBeRefusal) {
-              // Flush immediately on normal answers — zero streaming lag
-              refusalBufferFlushed = true;
-              writeContentChunk(refusalBuffer);
-              refusalBuffer = "";
-            } else if (normalizedBuf.length >= refusalMaxLen) {
-              if (isRefusalResponse(refusalBuffer)) {
-                console.warn(
-                  `[ONE7 AI] Caught refusal prefix on ${target.fullId} — switching model family`
-                );
-                const refusalErr = new Error(
-                  "Model produced a false-positive refusal."
-                );
-                refusalErr.code = "FALSE_POSITIVE_REFUSAL";
-                refusalErr.status = 503;
-                throw refusalErr;
-              }
-              refusalBufferFlushed = true;
-              writeContentChunk(refusalBuffer);
-              refusalBuffer = "";
-            }
-          } else {
-            writeContentChunk(content);
+        // Capture visible text content only (strip <think> blocks & ignore reasoning delta tokens)
+        const rawContent = chunk.choices?.[0]?.delta?.content;
+        if (typeof rawContent === "string" && rawContent.length > 0) {
+          const visible = thinkStripper.push(rawContent);
+          if (visible.length > 0) {
+            clearTimeout(firstTokenTimer);
+            handleVisibleText(visible);
           }
         }
       }
 
       if (controller.signal.aborted || res.writableEnded) {
         return;
+      }
+
+      const trailingVisible = thinkStripper.flush();
+      if (trailingVisible.length > 0) {
+        clearTimeout(firstTokenTimer);
+        handleVisibleText(trailingVisible);
       }
 
       // Catch short or policy refusals (straight or curly apostrophes) before emitting anything
@@ -631,6 +679,7 @@ router.post("/chat", async (req, res) => {
         throw emptyErr;
       }
 
+      clearKeepalive();
       res.write("data: [DONE]\n\n");
       res.end();
     } catch (err) {
@@ -691,6 +740,7 @@ router.post("/chat", async (req, res) => {
 
       // Once visible tokens have started streaming, we cannot switch models cleanly
       if (tokensSent || !info.retryable || i === attempts.length - 1) {
+        clearKeepalive();
         const payload = {
           error: info.message,
           code: info.code,
@@ -711,6 +761,7 @@ router.post("/chat", async (req, res) => {
     }
   }
 
+  clearKeepalive();
   const finalInfo = classifyError(lastError);
   if (!res.headersSent) {
     return res.status(finalInfo.status).json({

@@ -3,9 +3,9 @@ import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
 import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics'
 import { Share } from '@capacitor/share'
 import { TextToSpeech } from '@capacitor-community/text-to-speech'
+import { detectSpeechLangFromText, toSpeechText } from './speechText'
 
 const MAX_TTS_CHUNK_CHARS = 3500
-const TAMIL_SCRIPT_RE = /[\u0B80-\u0BFF]/
 
 let speakGeneration = 0
 
@@ -35,38 +35,11 @@ export function isSpeechSupported() {
 }
 
 export function markdownToSpeechText(rawText) {
-  if (!rawText) return ''
-  return String(rawText)
-    // Strip stray tool_call XML blocks
-    .replace(/<tool_call\b[^>]*>[\s\S]*?<\/tool_call>/gi, '')
-    // Replace fenced code blocks with a concise spoken cue
-    .replace(/```[\s\S]*?```/g, ' Code snippet omitted. ')
-    .replace(/~~~[\s\S]*?~~~/g, ' Code snippet omitted. ')
-    // Strip inline code backticks
-    .replace(/`([^`]+)`/g, '$1')
-    // Convert markdown images & links to readable label only
-    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    // Remove raw URLs so TTS does not spell out query strings
-    .replace(/https?:\/\/[^\s)]+/gi, '')
-    // Strip LaTeX delimiters while keeping inner expressions readable
-    .replace(/\\\[([\s\S]*?)\\\]/g, ' $1 ')
-    .replace(/\\\(([\s\S]*?)\\\)/g, ' $1 ')
-    .replace(/\$\$([\s\S]*?)\$\$/g, ' $1 ')
-    .replace(/\$([^$\n]+?)\$/g, '$1')
-    // Strip markdown headings, blockquotes, lists, emphasis, tables
-    .replace(/^#{1,6}\s+/gm, '')
-    .replace(/^>\s?/gm, '')
-    .replace(/^[-*+]\s+/gm, '')
-    .replace(/^\d+\.\s+/gm, '')
-    .replace(/[*_~]+/g, '')
-    .replace(/\|/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
+  return toSpeechText(rawText)
 }
 
 export function detectSpeechLang(text) {
-  return TAMIL_SCRIPT_RE.test(String(text || '')) ? 'ta-IN' : 'en-IN'
+  return detectSpeechLangFromText(text)
 }
 
 export function chunkSpeechText(text, maxLen = MAX_TTS_CHUNK_CHARS) {

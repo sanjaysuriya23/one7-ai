@@ -182,9 +182,30 @@ async function compressImageIfNeeded(file) {
   })
 }
 
-const APP_BUILD = '2026.12.25-r4'
+const APP_BUILD = '2026.12.25-r5'
 const THEME_STORAGE_KEY = 'one7_ai_theme_v1'
 const PINNED_TOOLS_STORAGE_KEY = 'one7_ai_pinned_tools_v1'
+const STYLE_PREFS_STORAGE_KEY = 'one7_ai_style_prefs_v1'
+const PREWARM_DEBOUNCE_MS = 3 * 60 * 1000
+
+const DEFAULT_STYLE_PREFS = {
+  language_mode: 'auto',
+  tone: 'casual',
+}
+
+function loadStylePrefs() {
+  try {
+    const raw = localStorage.getItem(STYLE_PREFS_STORAGE_KEY)
+    if (!raw) return DEFAULT_STYLE_PREFS
+    const parsed = JSON.parse(raw)
+    return {
+      language_mode: typeof parsed?.language_mode === 'string' ? parsed.language_mode : 'auto',
+      tone: typeof parsed?.tone === 'string' ? parsed.tone : 'casual',
+    }
+  } catch {
+    return DEFAULT_STYLE_PREFS
+  }
+}
 
 const HOME_SUGGESTIONS = [
   { id: 'explain', icon: Lightbulb, text: 'Explain a complex topic simply' },
@@ -221,12 +242,12 @@ const API_BASE = (import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE).replace
 const HEALTH_POLL_INTERVAL_MS = 10000
 const RENDER_KEEPALIVE_INTERVAL_MS = 9 * 60 * 1000
 const STREAM_FLUSH_INTERVAL_MS = 32
-const CLIENT_FETCH_TIMEOUT_MS = 55000
+const CLIENT_FETCH_TIMEOUT_MS = 45000
 const STREAM_STALL_TIMEOUT_MS = 22000
 const STORAGE_KEY = 'one7_ai_conversations_v1'
 const SETTINGS_STORAGE_KEY = 'one7_ai_settings_v1'
 const NICKNAME_STORAGE_KEY = 'one7_nickname'
-const DEFAULT_TEMPERATURE = 0.7
+const DEFAULT_TEMPERATURE = 0.55
 const EMPTY_MESSAGES = []
 const EMPTY_DOCS = []
 
@@ -420,6 +441,12 @@ const ChatMessageRow = memo(function ChatMessageRow({
             <Globe className="h-3 w-3 shrink-0" />
             <span>Searching the web…</span>
           </div>
+        )}
+
+        {msg.wakingUp && !msg.content && (
+          <p className="mb-1 text-xs text-[var(--text-muted)] animate-pulse">
+            Waking up server…
+          </p>
         )}
 
         <div className="block w-full max-w-full overflow-hidden">
@@ -714,6 +741,7 @@ export default function App() {
   const [activeChatId, setActiveChatId] = useState(null)
   const [activeView, setActiveView] = useState('home') // 'home' | 'chat' | 'more' | 'projects' | 'search'
   const [theme, setTheme] = useState(() => loadTheme())
+  const [stylePrefs, setStylePrefs] = useState(() => loadStylePrefs())
   const [pinnedTools, setPinnedTools] = useState(() => loadPinnedTools())
   const [isKeyboardOpen, setIsKeyboardOpen] = useState(false)
   const [attachmentSheetOpen, setAttachmentSheetOpen] = useState(false)
@@ -1710,6 +1738,15 @@ export default function App() {
     }
   }, [pinnedTools])
 
+  // Persist Communication Style preferences
+  useEffect(() => {
+    try {
+      localStorage.setItem(STYLE_PREFS_STORAGE_KEY, JSON.stringify(stylePrefs))
+    } catch {
+      // Ignore storage errors
+    }
+  }, [stylePrefs])
+
   // Detect mobile keyboard open via visualViewport shrink so BottomNav auto-hides cleanly
   useEffect(() => {
     if (typeof window === 'undefined' || !window.visualViewport) return
@@ -1835,10 +1872,15 @@ export default function App() {
     document.addEventListener('visibilitychange', handleVisibility)
 
     let appStateHandlePromise = null
+    let lastPrewarmAt = 0
     if (Capacitor.isNativePlatform()) {
       appStateHandlePromise = CapacitorApp.addListener('appStateChange', ({ isActive }) => {
         if (isActive) {
-          checkHealth()
+          const now = Date.now()
+          if (now - lastPrewarmAt >= PREWARM_DEBOUNCE_MS) {
+            lastPrewarmAt = now
+            checkHealth()
+          }
           startKeepalive()
         } else {
           stopKeepalive()
@@ -2630,6 +2672,15 @@ export default function App() {
       const controller = new AbortController()
       abortControllerRef.current = controller
       let timeoutKind = null
+      let firstTokenArrived = false
+      const wakingTimerId = setTimeout(() => {
+        if (!firstTokenArrived && !controller.signal.aborted) {
+          updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
+            ...msg,
+            wakingUp: true,
+          }))
+        }
+      }, 5000)
       let streamTimeoutId = setTimeout(() => {
         timeoutKind = 'initial'
         controller.abort()
@@ -2673,6 +2724,7 @@ export default function App() {
             systemPrompt: settings.systemPrompt.trim() || DEFAULT_SYSTEM_PROMPT,
             temperature: settings.temperature,
             nickname: sanitizeNickname(nickname),
+            stylePrefs,
             ...(webSearchEnabled ? { webSearch: true } : {}),
             ...(activeMemoriesPayload.length > 0 ? { memories: activeMemoriesPayload } : {}),
             ...(projectContextPayload ? { projectContext: projectContextPayload } : {}),
@@ -2695,6 +2747,21 @@ export default function App() {
         resetStallTimer()
 
         if (!response.ok) {
+          // One automatic silent retry on cold-start 502/503 before showing an error
+          if ((response.status === 502 || response.status === 503) && !options.coldRetried) {
+            clearTimeout(wakingTimerId)
+            clearTimeout(streamTimeoutId)
+            if (abortControllerRef.current === controller) abortControllerRef.current = null
+            isSendingRef.current = false
+            setIsStreaming(false)
+            await new Promise((resolve) => setTimeout(resolve, 1500))
+            return sendMessageRef.current?.(content, {
+              retryErrorMsgId: assistantMessage.id,
+              coldRetried: true,
+              autoRetried: options.autoRetried,
+            })
+          }
+
           let errData = null
           let errorText = `Request failed (HTTP ${response.status})`
           try {
@@ -2801,7 +2868,8 @@ export default function App() {
           const lines = block.split('\n')
           for (const rawLine of lines) {
             const line = rawLine.trim()
-            if (!line.startsWith('data:')) continue
+            // Explicitly ignore SSE keepalive comments (": keepalive")
+            if (!line || line.startsWith(':') || !line.startsWith('data:')) continue
 
             const data = line.slice(5).trim()
             if (!data) continue
@@ -2853,6 +2921,10 @@ export default function App() {
             }
 
             if (typeof parsed?.content === 'string' && parsed.content.length > 0) {
+              if (!firstTokenArrived) {
+                firstTokenArrived = true
+                clearTimeout(wakingTimerId)
+              }
               accumulated += parsed.content
               scheduleStreamFlush()
             }
@@ -2939,6 +3011,7 @@ export default function App() {
             ...msg,
             streaming: false,
             searchingWeb: false,
+            wakingUp: false,
             content: accumulated,
           }))
           if (syncUserId) {
@@ -3043,6 +3116,21 @@ export default function App() {
           return
         }
 
+        // One automatic silent retry on initial cold-start network failure before showing Retry button
+        if (!accumulated && !options.coldRetried && err?.name !== 'AbortError') {
+          clearTimeout(wakingTimerId)
+          clearTimeout(streamTimeoutId)
+          if (abortControllerRef.current === controller) abortControllerRef.current = null
+          isSendingRef.current = false
+          setIsStreaming(false)
+          await new Promise((resolve) => setTimeout(resolve, 1500))
+          return sendMessageRef.current?.(content, {
+            retryErrorMsgId: assistantMessage.id,
+            coldRetried: true,
+            autoRetried: options.autoRetried,
+          })
+        }
+
         const errorMessage =
           timeoutKind === 'stall'
             ? 'Connection stalled on mobile network. Tap Retry to continue.'
@@ -3055,6 +3143,7 @@ export default function App() {
         updateAssistantMessage(targetChatId, assistantMessage.id, (msg) => ({
           ...msg,
           streaming: false,
+          wakingUp: false,
           isError: !msg.content,
           retryText: content,
           error: msg.content ? errorMessage : undefined,
@@ -3065,6 +3154,7 @@ export default function App() {
           setLiveVoiceState('error')
         }
       } finally {
+        clearTimeout(wakingTimerId)
         clearTimeout(streamTimeoutId)
         if (flushRafId !== null) {
           cancelAnimationFrame(flushRafId)
@@ -3091,6 +3181,7 @@ export default function App() {
       projects,
       quotaMap,
       settings,
+      stylePrefs,
       updateAssistantMessage,
       uploadingFileName,
       webSearchEnabled,
@@ -3967,6 +4058,8 @@ export default function App() {
       <SettingsModal
         isOpen={settingsOpen}
         settings={settings}
+        stylePrefs={stylePrefs}
+        onChangeStylePrefs={setStylePrefs}
         theme={theme}
         subPage={settingsSubPage}
         onSubPageChange={setSettingsSubPage}

@@ -4,12 +4,14 @@ import {
   DEFAULT_OPENROUTER_MODEL,
   DOC_FALLBACK_CHAIN,
   FALLBACK_CHAIN,
+  GEMINI_BASE_URL,
   GROQ_BASE_URL,
   MODEL_UNAVAILABLE_MESSAGE,
   OPENROUTER_BASE_URL,
   RATE_LIMIT_ERROR_MESSAGE,
   TOKEN_LIMIT_ERROR_MESSAGE,
   VISION_FALLBACK_CHAIN,
+  getGeminiModelId,
 } from "../config/models.js";
 import { isGptOssModel } from "./refusalGuard.js";
 
@@ -17,6 +19,8 @@ let cachedOpenRouterClient = null;
 let cachedOpenRouterKey = null;
 let cachedGroqClient = null;
 let cachedGroqKey = null;
+let cachedGeminiClient = null;
+let cachedGeminiKey = null;
 let cachedSupabaseAdmin = null;
 let cachedSupabaseAdminSig = null;
 
@@ -46,6 +50,19 @@ export function getGroqClient() {
   return cachedGroqClient;
 }
 
+export function getGeminiClient() {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return null;
+  if (!cachedGeminiClient || cachedGeminiKey !== apiKey) {
+    cachedGeminiClient = new OpenAI({
+      baseURL: GEMINI_BASE_URL,
+      apiKey,
+    });
+    cachedGeminiKey = apiKey;
+  }
+  return cachedGeminiClient;
+}
+
 export function getSupabaseAdminClient() {
   const url =
     process.env.SUPABASE_URL?.trim() || process.env.VITE_SUPABASE_URL?.trim();
@@ -73,6 +90,13 @@ export function resolveProviderAndModel(rawModel) {
       upstreamModel: modelId.slice("groq:".length),
     };
   }
+  if (modelId.startsWith("gemini:")) {
+    return {
+      provider: "gemini",
+      fullId: modelId,
+      upstreamModel: modelId.slice("gemini:".length),
+    };
+  }
   if (modelId.startsWith("openrouter:")) {
     const clean = modelId.slice("openrouter:".length);
     return {
@@ -89,7 +113,9 @@ export function resolveProviderAndModel(rawModel) {
 }
 
 export function getClientForProvider(provider) {
-  return provider === "groq" ? getGroqClient() : getOpenRouterClient();
+  if (provider === "groq") return getGroqClient();
+  if (provider === "gemini") return getGeminiClient();
+  return getOpenRouterClient();
 }
 
 export function buildAttemptSequence(
@@ -107,9 +133,13 @@ export function buildAttemptSequence(
     attempts.push(resolved);
   };
 
+  const geminiId = process.env.GEMINI_API_KEY?.trim() ? getGeminiModelId() : null;
+
   if (hasImages) {
-    // Dedicated vision-only chain — never route image requests to text-only models
-    for (const visionModel of VISION_FALLBACK_CHAIN) {
+    // Dedicated vision-only chain: Groq vision -> Gemini (if set) -> OpenRouter vision
+    addAttempt(VISION_FALLBACK_CHAIN[0]);
+    if (geminiId) addAttempt(geminiId);
+    for (const visionModel of VISION_FALLBACK_CHAIN.slice(1)) {
       addAttempt(visionModel);
     }
     const primary = attempts[0] || resolveProviderAndModel(VISION_FALLBACK_CHAIN[0]);
@@ -118,17 +148,26 @@ export function buildAttemptSequence(
 
   // Skip gpt-oss models on uploaded study PDFs / documents to prevent false-positive refusals
   if (hasDocuments && isGptOssModel(requestedModel)) {
-    for (const docModel of DOC_FALLBACK_CHAIN) {
+    addAttempt(DOC_FALLBACK_CHAIN[0]);
+    if (geminiId) addAttempt(geminiId);
+    for (const docModel of DOC_FALLBACK_CHAIN.slice(1)) {
       addAttempt(docModel);
     }
     const primary = attempts[0] || resolveProviderAndModel(DOC_FALLBACK_CHAIN[0]);
     return { primary, attempts };
   }
 
+  // Order: requested -> remaining Groq -> Gemini (if configured) -> OpenRouter free pool
   const primary = resolveProviderAndModel(requestedModel);
   addAttempt(primary.fullId);
   for (const fallback of FALLBACK_CHAIN) {
-    addAttempt(fallback);
+    const resolved = resolveProviderAndModel(fallback);
+    if (resolved.provider === "groq") addAttempt(fallback);
+  }
+  if (geminiId) addAttempt(geminiId);
+  for (const fallback of FALLBACK_CHAIN) {
+    const resolved = resolveProviderAndModel(fallback);
+    if (resolved.provider !== "groq") addAttempt(fallback);
   }
 
   return { primary, attempts };

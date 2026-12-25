@@ -5,16 +5,18 @@ import { getModelMeta } from '../data/models'
 import { getModelQuotaStatus } from '../lib/quota'
 
 const PRIMARY_ORDER = [
+  'groq:openai/gpt-oss-120b',
   'groq:qwen/qwen3.8-27b',
   'groq:openai/gpt-oss-20b',
-  'groq:openai/gpt-oss-120b',
+  'gemini:gemini-2.5-flash',
   'nvidia/nemotron-3.5-super-vl:free',
 ]
 
 const PLAIN_DESCRIPTIONS = {
+  'gemini:gemini-2.5-flash': 'Best for Tamil & Tanglish',
+  'groq:openai/gpt-oss-120b': 'Deep reasoning & languages',
   'groq:qwen/qwen3.8-27b': 'Best all-round & vision',
   'groq:openai/gpt-oss-20b': 'Fast everyday chat',
-  'groq:openai/gpt-oss-120b': 'Deep reasoning',
   'nvidia/nemotron-3.5-super-vl:free': 'Long context & vision',
   'nvidia/nemotron-3.5-lightning:free': 'Fast long context',
   'recursive/flint-v1.1:free': 'Coding assistant',
@@ -63,7 +65,7 @@ export default function ModelPicker({
 
     for (const id of PRIMARY_ORDER) {
       const entry = byId.get(id)
-      if (entry) {
+      if (entry && primary.length < 4) {
         primary.push(entry)
         used.add(id)
       }

@@ -1,10 +1,13 @@
-export const API_VERSION = "2026.12.25-r4";
+export const API_VERSION = "2026.12.25-r5";
 
 export const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+export const GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/";
+export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
 
 export const FIRST_TOKEN_TIMEOUT_MS = 15000;
 export const VISION_FIRST_TOKEN_TIMEOUT_MS = 25000;
+export const SSE_KEEPALIVE_INTERVAL_MS = 4000;
 export const MAX_HISTORY_MESSAGES = 14;
 export const MAX_AUDIO_BYTES = 15 * 1024 * 1024; // 15 MB
 export const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -15,6 +18,11 @@ export const GROQ_QWEN_MODEL = "groq:qwen/qwen3.8-27b";
 export const GROQ_GPT_OSS_20B_MODEL = "groq:openai/gpt-oss-20b";
 export const GROQ_GPT_OSS_120B_MODEL = "groq:openai/gpt-oss-120b";
 export const DEFAULT_OPENROUTER_MODEL = "nvidia/nemotron-3.5-super-vl:free";
+
+export function getGeminiModelId() {
+  const configured = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+  return configured.startsWith("gemini:") ? configured : `gemini:${configured}`;
+}
 
 export const GROQ_WHISPER_MODEL = "whisper-large-v3";
 export const GROQ_WHISPER_FALLBACK_MODEL = "whisper-large-v3-turbo";
@@ -37,24 +45,24 @@ export const MODEL_UNAVAILABLE_MESSAGE =
 
 export const MODEL_CATALOG = [
   {
+    id: GROQ_GPT_OSS_120B_MODEL,
+    name: "GPT-OSS 120B",
+    provider: "groq",
+    capabilities: { vision: false, reasoning: true, fast: true },
+    contextLength: 131072,
+    default: true,
+  },
+  {
     id: GROQ_QWEN_MODEL,
     name: "Qwen 3.8 27B",
     provider: "groq",
     capabilities: { vision: true, reasoning: true, fast: true },
     contextLength: 131072,
-    default: true,
+    default: false,
   },
   {
     id: GROQ_GPT_OSS_20B_MODEL,
     name: "GPT-OSS 20B",
-    provider: "groq",
-    capabilities: { vision: false, reasoning: true, fast: true },
-    contextLength: 131072,
-    default: false,
-  },
-  {
-    id: GROQ_GPT_OSS_120B_MODEL,
-    name: "GPT-OSS 120B",
     provider: "groq",
     capabilities: { vision: false, reasoning: true, fast: true },
     contextLength: 131072,
@@ -110,8 +118,24 @@ export const MODEL_CATALOG = [
   },
 ];
 
+export function getLiveModelCatalog() {
+  if (!process.env.GEMINI_API_KEY?.trim()) {
+    return MODEL_CATALOG;
+  }
+  const geminiEntry = {
+    id: getGeminiModelId(),
+    name: "Gemini 2.5 Flash",
+    provider: "gemini",
+    specialty: "Best for Tamil & Tanglish",
+    capabilities: { vision: true, reasoning: true, fast: true },
+    contextLength: 1000000,
+    default: false,
+  };
+  return [geminiEntry, ...MODEL_CATALOG];
+}
+
 export const DEFAULT_MODEL_ID =
-  MODEL_CATALOG.find((m) => m.default)?.id || GROQ_QWEN_MODEL;
+  MODEL_CATALOG.find((m) => m.default)?.id || GROQ_GPT_OSS_120B_MODEL;
 
 export const VISION_FALLBACK_CHAIN = [
   GROQ_QWEN_MODEL,
@@ -127,8 +151,9 @@ export const DOC_FALLBACK_CHAIN = [
 ];
 
 export const FALLBACK_CHAIN = [
-  GROQ_QWEN_MODEL,
   GROQ_GPT_OSS_120B_MODEL,
+  GROQ_QWEN_MODEL,
+  GROQ_GPT_OSS_20B_MODEL,
   "nvidia/nemotron-3.5-super-vl:free",
   "liquid/lfm-3-1.7b:free",
   "openrouter/free",

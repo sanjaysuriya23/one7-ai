@@ -27,6 +27,19 @@ const THEME_OPTIONS = [
   { id: 'light', label: 'Light', desc: 'Clean bright canvas' },
 ]
 
+const STYLE_LANG_OPTIONS = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'tanglish', label: 'Tanglish' },
+  { id: 'english', label: 'English' },
+  { id: 'tamil', label: 'Tamil' },
+]
+
+const STYLE_TONE_OPTIONS = [
+  { id: 'casual', label: 'Casual' },
+  { id: 'balanced', label: 'Balanced' },
+  { id: 'formal', label: 'Formal' },
+]
+
 const PAGE_TITLES = {
   root: 'Settings',
   appearance: 'Appearance',
@@ -156,6 +169,8 @@ function SettingsRow({ icon: Icon, label, value, onClick }) {
 export default function SettingsModal({
   isOpen,
   settings,
+  stylePrefs = { language_mode: 'auto', tone: 'casual' },
+  onChangeStylePrefs,
   theme = 'dark',
   subPage = 'root',
   onSubPageChange,
@@ -447,6 +462,69 @@ export default function SettingsModal({
                 isCloudSynced={isCloudSynced}
                 onSaveNickname={onSaveNickname}
               />
+
+              {/* Communication Style */}
+              <div className="space-y-4 border-t border-[var(--border-hairline)] pt-6">
+                <p className="text-[11px] font-medium tracking-[0.08em] text-[var(--text-muted)] uppercase">
+                  Communication style
+                </p>
+
+                <div>
+                  <p className="mb-2 text-[14px] font-medium text-[var(--text-primary)]">
+                    Language
+                  </p>
+                  <div className="grid grid-cols-4 gap-1 rounded-full bg-[var(--bg-surface)] p-1">
+                    {STYLE_LANG_OPTIONS.map((opt) => {
+                      const active = (stylePrefs?.language_mode || 'auto') === opt.id
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            hapticLight()
+                            onChangeStylePrefs?.({ ...stylePrefs, language_mode: opt.id })
+                          }}
+                          className={`h-8 rounded-full text-xs font-medium transition ${
+                            active
+                              ? 'bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)]'
+                              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="mb-2 text-[14px] font-medium text-[var(--text-primary)]">
+                    Tone
+                  </p>
+                  <div className="grid grid-cols-3 gap-1 rounded-full bg-[var(--bg-surface)] p-1">
+                    {STYLE_TONE_OPTIONS.map((opt) => {
+                      const active = (stylePrefs?.tone || 'casual') === opt.id
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            hapticLight()
+                            onChangeStylePrefs?.({ ...stylePrefs, tone: opt.id })
+                          }}
+                          className={`h-8 rounded-full text-xs font-medium transition ${
+                            active
+                              ? 'bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)]'
+                              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              </div>
 
               <div className="border-t border-[var(--border-hairline)] pt-6">
                 <MemorySection
