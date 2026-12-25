@@ -28,7 +28,6 @@ import {
   RefreshCw,
   RotateCcw,
   Share2,
-  Sparkles,
   Square,
   SquarePen,
   ThumbsDown,
@@ -183,7 +182,7 @@ async function compressImageIfNeeded(file) {
   })
 }
 
-const APP_BUILD = '2026.12.25-r3'
+const APP_BUILD = '2026.12.25-r4'
 const THEME_STORAGE_KEY = 'one7_ai_theme_v1'
 const PINNED_TOOLS_STORAGE_KEY = 'one7_ai_pinned_tools_v1'
 
@@ -191,7 +190,6 @@ const HOME_SUGGESTIONS = [
   { id: 'explain', icon: Lightbulb, text: 'Explain a complex topic simply' },
   { id: 'code', icon: Code2, text: 'Debug or write clean code' },
   { id: 'study', icon: BookOpen, text: 'Turn notes into exam-ready answers' },
-  { id: 'brainstorm', icon: Sparkles, text: 'Brainstorm ideas for a project' },
 ]
 
 function loadTheme() {
@@ -722,7 +720,7 @@ export default function App() {
   const [chatMenuOpen, setChatMenuOpen] = useState(false)
   const [renamingActiveChat, setRenamingActiveChat] = useState(false)
   const [activeRenameDraft, setActiveRenameDraft] = useState('')
-  const [settingsFocusSection, setSettingsFocusSection] = useState(null)
+  const [settingsSubPage, setSettingsSubPage] = useState('root')
   const [projects, setProjects] = useState(() => loadProjectsLocal())
   const [activeProjectId, setActiveProjectId] = useState(null)
   const [projectModalOpen, setProjectModalOpen] = useState(false)
@@ -802,6 +800,7 @@ export default function App() {
     liveVoiceOpen: false,
     projectModalOpen: false,
     settingsOpen: false,
+    settingsSubPage: 'root',
     mobileSidebarOpen: false,
     chatMenuOpen: false,
     activeView: 'home',
@@ -1304,6 +1303,7 @@ export default function App() {
       liveVoiceOpen,
       projectModalOpen,
       settingsOpen,
+      settingsSubPage,
       mobileSidebarOpen,
       chatMenuOpen,
       activeView,
@@ -1316,6 +1316,7 @@ export default function App() {
     liveVoiceOpen,
     projectModalOpen,
     settingsOpen,
+    settingsSubPage,
     mobileSidebarOpen,
     chatMenuOpen,
     activeView,
@@ -1353,8 +1354,12 @@ export default function App() {
       return true
     }
     if (state.settingsOpen) {
+      if (state.settingsSubPage !== 'root') {
+        setSettingsSubPage('root')
+        return true
+      }
       setDeleteConfirmOpen(false)
-      setSettingsFocusSection(null)
+      setSettingsSubPage('root')
       setSettingsOpen(false)
       return true
     }
@@ -1946,7 +1951,7 @@ export default function App() {
           setActiveView('projects')
           break
         case 'memory':
-          setSettingsFocusSection('memory')
+          setSettingsSubPage('personalization')
           setSettingsOpen(true)
           break
         case 'web':
@@ -1970,7 +1975,7 @@ export default function App() {
           setActiveView('search')
           break
         case 'settings':
-          setSettingsFocusSection(null)
+          setSettingsSubPage('root')
           setSettingsOpen(true)
           break
         default:
@@ -3577,7 +3582,7 @@ export default function App() {
         onExportChat={handleExportChat}
         onDeleteChat={handleDeleteChat}
         onOpenSettings={() => {
-          setSettingsFocusSection(null)
+          setSettingsSubPage('root')
           setSettingsOpen(true)
         }}
         onOpenAuth={() => openAuthModal('signin')}
@@ -3963,7 +3968,8 @@ export default function App() {
         isOpen={settingsOpen}
         settings={settings}
         theme={theme}
-        focusSection={settingsFocusSection}
+        subPage={settingsSubPage}
+        onSubPageChange={setSettingsSubPage}
         defaultSystemPrompt={DEFAULT_SYSTEM_PROMPT}
         conversationCount={conversations.filter((c) => c.messages.length > 0).length}
         user={user}
@@ -3978,7 +3984,7 @@ export default function App() {
         onChangeTheme={setTheme}
         onClose={() => {
           setDeleteConfirmOpen(false)
-          setSettingsFocusSection(null)
+          setSettingsSubPage('root')
           setSettingsOpen(false)
         }}
         onUpdateSettings={handleUpdateSettings}

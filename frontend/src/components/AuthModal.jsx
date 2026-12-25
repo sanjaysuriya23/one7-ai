@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom'
 import {
   AlertCircle,
   CheckCircle2,
-  Cloud,
   Eye,
   EyeOff,
   Loader2,
@@ -27,13 +26,9 @@ export default function AuthModal({
 
   useEffect(() => {
     if (!isOpen) return
-
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        onClose()
-      }
+      if (e.key === 'Escape') onClose()
     }
-
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isOpen, onClose])
@@ -120,55 +115,44 @@ export default function AuthModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]"
+      className="fixed inset-0 z-[9999] flex flex-col justify-end pt-[max(1rem,env(safe-area-inset-top))] sm:items-center sm:justify-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-modal-title"
     >
-      {/* Backdrop */}
       <div
         onClick={handleClose}
-        className="fixed inset-0 bg-[var(--bg-backdrop)] transition-opacity"
+        className="fixed inset-0 bg-[var(--bg-backdrop)]"
       />
 
-      {/* Panel */}
-      <div className="relative z-10 w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] animate-fade-up">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--bg-surface)] text-[var(--text-primary)]">
-              <Cloud className="h-4 w-4" />
-            </div>
-            <div>
-              <h2
-                id="auth-modal-title"
-                className="text-sm font-semibold tracking-wide text-[var(--text-primary)]"
-              >
-                {mode === 'signin' ? 'Sign In' : 'Create Account'}
-              </h2>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                Sync conversations across devices
-              </p>
-            </div>
-          </div>
+      <div className="relative z-10 w-full rounded-t-[28px] bg-[var(--bg-sidebar)] pb-[max(1.25rem,env(safe-area-inset-bottom))] animate-fade-up sm:max-w-sm sm:rounded-2xl sm:border sm:border-[var(--border-hairline)] sm:pb-0">
+        <div className="flex justify-center pt-3 pb-1 sm:hidden">
+          <span className="h-1 w-9 rounded-full bg-[var(--border-strong)]" />
+        </div>
 
+        <div className="flex items-center justify-between px-5 pt-3 pb-2">
+          <h2
+            id="auth-modal-title"
+            className="text-[17px] font-semibold tracking-tight text-[var(--text-primary)]"
+          >
+            {mode === 'signin' ? 'Sign in' : 'Create account'}
+          </h2>
           <button
             type="button"
             onClick={handleClose}
             aria-label="Close sign in dialog"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4.5 w-4.5" />
           </button>
         </div>
 
-        {/* Mode toggle */}
-        <div className="px-5 pt-4">
-          <div className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1">
+        <div className="px-5 pt-2">
+          <div className="grid grid-cols-2 gap-1 rounded-full bg-[var(--bg-surface)] p-1">
             <button
               type="button"
               onClick={() => switchMode('signin')}
-              className={`rounded-lg py-1.5 text-xs font-semibold transition ${
+              className={`rounded-full py-2 text-xs font-semibold transition ${
                 mode === 'signin'
                   ? 'bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)]'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -179,7 +163,7 @@ export default function AuthModal({
             <button
               type="button"
               onClick={() => switchMode('signup')}
-              className={`rounded-lg py-1.5 text-xs font-semibold transition ${
+              className={`rounded-full py-2 text-xs font-semibold transition ${
                 mode === 'signup'
                   ? 'bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)]'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -190,83 +174,62 @@ export default function AuthModal({
           </div>
         </div>
 
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-4 p-5">
+        <form onSubmit={handleSubmit} className="space-y-3.5 p-5">
           {error && (
-            <div className="flex items-start gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2.5 text-xs text-[var(--text-primary)]">
-              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-primary)]" />
+            <div className="flex items-start gap-2 rounded-xl bg-[var(--bg-surface)] px-3 py-2.5 text-xs text-[var(--text-primary)]">
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
           {notice && (
-            <div className="flex items-start gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2.5 text-xs text-[var(--text-primary)]">
-              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-primary)]" />
+            <div className="flex items-start gap-2 rounded-xl bg-[var(--bg-surface)] px-3 py-2.5 text-xs text-[var(--text-primary)]">
+              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>{notice}</span>
             </div>
           )}
 
-          <div>
-            <label
-              htmlFor="auth-email"
-              className="mb-1.5 block text-xs font-medium text-[var(--text-primary)]"
-            >
-              Email
-            </label>
-            <input
-              id="auth-email"
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
-              className="h-10 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-base text-[var(--text-primary)] placeholder-[var(--text-muted)] transition outline-none focus:border-[var(--border-strong)] sm:text-sm"
-            />
-          </div>
+          <input
+            id="auth-email"
+            type="email"
+            required
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="Email address"
+            className="h-11 w-full rounded-xl bg-[var(--bg-surface)] px-4 text-base text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none sm:text-sm"
+          />
 
-          <div>
-            <label
-              htmlFor="auth-password"
-              className="mb-1.5 block text-xs font-medium text-[var(--text-primary)]"
+          <div className="relative">
+            <input
+              id="auth-password"
+              type={showPassword ? 'text' : 'password'}
+              required
+              minLength={mode === 'signup' ? 6 : undefined}
+              autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={
+                mode === 'signup' ? 'Password (min 6 characters)' : 'Password'
+              }
+              className="h-11 w-full rounded-xl bg-[var(--bg-surface)] pr-10 pl-4 text-base text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none sm:text-sm"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              className="absolute top-1/2 right-3 -translate-y-1/2 rounded-full p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             >
-              Password
-            </label>
-            <div className="relative">
-              <input
-                id="auth-password"
-                type={showPassword ? 'text' : 'password'}
-                required
-                minLength={mode === 'signup' ? 6 : undefined}
-                autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={
-                  mode === 'signup' ? 'At least 6 characters' : 'Enter your password'
-                }
-                className="h-10 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] pr-10 pl-3.5 text-base text-[var(--text-primary)] placeholder-[var(--text-muted)] transition outline-none focus:border-[var(--border-strong)] sm:text-sm"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((prev) => !prev)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-md p-1 text-[var(--text-muted)] transition hover:text-[var(--text-primary)]"
-              >
-                {showPassword ? (
-                  <EyeOff className="h-4 w-4" />
-                ) : (
-                  <Eye className="h-4 w-4" />
-                )}
-              </button>
-            </div>
+              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
           </div>
 
           <button
             type="submit"
             disabled={loading}
-            className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-pill-bg)] text-xs font-semibold tracking-wide text-[var(--accent-pill-fg)] transition hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[var(--accent-pill-bg)] text-sm font-semibold text-[var(--accent-pill-fg)] transition hover:opacity-90 disabled:opacity-50"
           >
-            {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {loading && <Loader2 className="h-4 w-4 animate-spin" />}
             <span>
               {mode === 'signin'
                 ? loading
@@ -278,8 +241,8 @@ export default function AuthModal({
             </span>
           </button>
 
-          <p className="text-center text-[11px] text-[var(--text-muted)]">
-            Local chats stay saved in your browser when signed out.
+          <p className="text-center text-xs text-[var(--text-muted)]">
+            Chats stay saved on this device when signed out.
           </p>
         </form>
       </div>

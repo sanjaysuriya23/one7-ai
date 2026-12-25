@@ -1,45 +1,43 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   AlertCircle,
-  Brain,
+  ArrowLeft,
   Check,
-  Code2,
+  ChevronRight,
+  Database,
   ExternalLink,
-  GraduationCap,
+  Info,
   Loader2,
   LogIn,
   LogOut,
-  PenTool,
+  Palette,
   RotateCcw,
-  Settings,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
-  UserPlus,
-  X,
 } from 'lucide-react'
 import { AGENTS } from '../data/agents'
 import MemorySection from '../features/memory/MemorySection'
-import { hapticLight } from '../services/nativeBridge'
-
-const AGENT_ICONS = {
-  sparkles: Sparkles,
-  code: Code2,
-  brain: Brain,
-  'graduation-cap': GraduationCap,
-  'pen-tool': PenTool,
-}
+import { hapticLight, hapticWarning } from '../services/nativeBridge'
 
 const THEME_OPTIONS = [
-  { id: 'dark', label: 'Dark' },
-  { id: 'black', label: 'Pure Black' },
-  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark', desc: 'Neutral dark canvas' },
+  { id: 'black', label: 'Pure Black', desc: 'True AMOLED black' },
+  { id: 'light', label: 'Light', desc: 'Clean bright canvas' },
 ]
 
-function getTemperatureLabel(value) {
-  if (value <= 0.3) return 'Precise'
-  if (value <= 0.9) return 'Balanced'
-  return 'Creative'
+const PAGE_TITLES = {
+  root: 'Settings',
+  appearance: 'Appearance',
+  personalization: 'Personalization',
+  data: 'Data Controls',
+  advanced: 'Advanced',
+  about: 'About',
+}
+
+function getThemeLabel(id) {
+  return THEME_OPTIONS.find((t) => t.id === id)?.label || 'Dark'
 }
 
 function getDisplayName(user) {
@@ -52,7 +50,13 @@ function getDisplayName(user) {
   return email.includes('@') ? email.split('@')[0] : 'ONE7 User'
 }
 
-function NicknameEditor({ initialNickname, isCloudSynced, onSaveNickname }) {
+function getTemperatureLabel(value) {
+  if (value <= 0.3) return 'Precise'
+  if (value <= 0.9) return 'Balanced'
+  return 'Creative'
+}
+
+function NicknameRow({ initialNickname, isCloudSynced, onSaveNickname }) {
   const [draft, setDraft] = useState(initialNickname || '')
   const [saving, setSaving] = useState(false)
   const [savedNotice, setSavedNotice] = useState(false)
@@ -81,26 +85,18 @@ function NicknameEditor({ initialNickname, isCloudSynced, onSaveNickname }) {
   }
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="mb-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4"
-    >
-      <div className="mb-2 flex items-center justify-between gap-2">
+    <form onSubmit={handleSubmit} className="space-y-2">
+      <div className="flex items-center justify-between">
         <label
           htmlFor="settings-nickname-input"
-          className="text-xs font-semibold tracking-wide text-[var(--text-primary)]"
+          className="text-[15px] font-medium text-[var(--text-primary)]"
         >
           Nickname
         </label>
-        <span className="text-[10px] text-[var(--text-muted)]">
-          {savedNotice
-            ? 'Saved'
-            : isCloudSynced
-              ? 'Synced to account'
-              : 'Saved on device'}
+        <span className="text-xs text-[var(--text-muted)]">
+          {savedNotice ? 'Saved' : isCloudSynced ? 'Synced' : 'On this device'}
         </span>
       </div>
-
       <div className="flex items-center gap-2">
         <input
           id="settings-nickname-input"
@@ -113,28 +109,18 @@ function NicknameEditor({ initialNickname, isCloudSynced, onSaveNickname }) {
             if (error) setError('')
           }}
           placeholder="What should ONE7 AI call you?"
-          className="h-9 min-w-0 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none transition focus:border-[var(--border-strong)]"
+          className="h-10 min-w-0 flex-1 rounded-xl bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none"
         />
         <button
           type="submit"
           disabled={saving}
-          className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[var(--accent-pill-bg)] px-3.5 text-xs font-semibold text-[var(--accent-pill-fg)] transition hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex h-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent-pill-bg)] px-4 text-xs font-semibold text-[var(--accent-pill-fg)] transition hover:opacity-90 disabled:opacity-50"
         >
-          {saving ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : savedNotice ? (
-            <>
-              <Check className="h-3.5 w-3.5" />
-              <span>Saved</span>
-            </>
-          ) : (
-            <span>Save</span>
-          )}
+          {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Save'}
         </button>
       </div>
-
       {error && (
-        <p className="mt-2 flex items-start gap-1.5 text-[11px] text-[var(--text-primary)]">
+        <p className="flex items-start gap-1.5 text-xs text-[var(--text-muted)]">
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>{error}</span>
         </p>
@@ -143,11 +129,36 @@ function NicknameEditor({ initialNickname, isCloudSynced, onSaveNickname }) {
   )
 }
 
+function SettingsRow({ icon: Icon, label, value, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        hapticLight()
+        onClick?.()
+      }}
+      className="flex w-full items-center justify-between gap-3 py-4 text-left transition hover:opacity-80 active:opacity-65"
+    >
+      <span className="flex min-w-0 items-center gap-3.5">
+        <Icon className="h-4 w-4 shrink-0 text-[var(--text-muted)]" strokeWidth={1.7} />
+        <span className="truncate text-[15px] font-normal text-[var(--text-primary)]">
+          {label}
+        </span>
+      </span>
+      <span className="flex shrink-0 items-center gap-1.5 text-[14px] text-[var(--text-muted)]">
+        {value && <span>{value}</span>}
+        <ChevronRight className="h-4 w-4 opacity-60" strokeWidth={1.7} />
+      </span>
+    </button>
+  )
+}
+
 export default function SettingsModal({
   isOpen,
   settings,
   theme = 'dark',
-  focusSection = null,
+  subPage = 'root',
+  onSubPageChange,
   defaultSystemPrompt,
   conversationCount,
   user,
@@ -178,7 +189,8 @@ export default function SettingsModal({
   const [deletePhrase, setDeletePhrase] = useState('')
   const [deletingAccount, setDeletingAccount] = useState(false)
   const [accountError, setAccountError] = useState('')
-  const bodyRef = useRef(null)
+
+  const setView = (next) => onSubPageChange?.(next)
 
   const showDeleteConfirm =
     typeof deleteConfirmOpenExternal === 'boolean'
@@ -186,47 +198,44 @@ export default function SettingsModal({
       : showDeleteConfirmInternal
 
   const setShowDeleteConfirm = (next) => {
-    if (typeof onDeleteConfirmChange === 'function') {
-      onDeleteConfirmChange(next)
-    } else {
-      setShowDeleteConfirmInternal(next)
-    }
+    if (typeof onDeleteConfirmChange === 'function') onDeleteConfirmChange(next)
+    else setShowDeleteConfirmInternal(next)
   }
 
   useEffect(() => {
     if (!isOpen) return
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
-        setConfirmingClear(false)
-        setDeletePhrase('')
-        setAccountError('')
-        if (typeof onDeleteConfirmChange === 'function') onDeleteConfirmChange(false)
-        else setShowDeleteConfirmInternal(false)
-        onClose()
+        if (subPage !== 'root') {
+          onSubPageChange?.('root')
+        } else {
+          setConfirmingClear(false)
+          setDeletePhrase('')
+          setAccountError('')
+          if (typeof onDeleteConfirmChange === 'function') onDeleteConfirmChange(false)
+          else setShowDeleteConfirmInternal(false)
+          onClose()
+        }
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, onClose, onDeleteConfirmChange])
-
-  useEffect(() => {
-    if (!isOpen || !focusSection || !bodyRef.current) return
-    const target = bodyRef.current.querySelector(`[data-section="${focusSection}"]`)
-    if (target) {
-      const id = setTimeout(() => {
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' })
-      }, 80)
-      return () => clearTimeout(id)
-    }
-  }, [isOpen, focusSection])
+  }, [isOpen, subPage, onClose, onDeleteConfirmChange, onSubPageChange])
 
   if (!isOpen || typeof document === 'undefined') return null
 
   const isDefaultPrompt = settings.systemPrompt.trim() === defaultSystemPrompt.trim()
-  const displayName = user ? getDisplayName(user) : ''
-  const avatarInitial = displayName ? displayName[0].toUpperCase() : 'U'
+  const displayName = user ? getDisplayName(user) : nickname || 'Guest'
+  const avatarInitial = displayName ? displayName[0].toUpperCase() : 'O'
 
-  const handleClose = () => {
+  const handleBack = () => {
+    hapticLight()
+    if (subPage !== 'root') {
+      setConfirmingClear(false)
+      setShowDeleteConfirm(false)
+      setView('root')
+      return
+    }
     setConfirmingClear(false)
     setShowDeleteConfirm(false)
     setDeletePhrase('')
@@ -235,6 +244,7 @@ export default function SettingsModal({
   }
 
   const handleConfirmClear = () => {
+    hapticWarning()
     onClearAllChats()
     setConfirmingClear(false)
   }
@@ -265,132 +275,318 @@ export default function SettingsModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]"
+      className="fixed inset-0 z-[9999] flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] animate-fade-up"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="settings-modal-title"
+      aria-labelledby="settings-page-title"
     >
-      <div
-        onClick={handleClose}
-        className="fixed inset-0 bg-[var(--bg-backdrop)] transition-opacity"
-      />
-
-      <div className="relative z-10 flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] animate-fade-up">
-        {/* Header */}
-        <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-hairline)] px-5 py-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--bg-surface)] text-[var(--text-primary)]">
-              <Settings className="h-4 w-4" />
-            </div>
-            <div>
-              <h2
-                id="settings-modal-title"
-                className="text-sm font-semibold tracking-wide text-[var(--text-primary)]"
-              >
-                Settings
-              </h2>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                Account, appearance, personalization, and app info
-              </p>
-            </div>
-          </div>
-
+      {/* Simple native full-screen Top Bar */}
+      <header className="shrink-0 pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto flex h-14 w-full max-w-2xl items-center gap-3 px-3 sm:px-5">
           <button
             type="button"
-            onClick={handleClose}
-            aria-label="Close settings"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            onClick={handleBack}
+            aria-label={subPage === 'root' ? 'Close settings' : 'Back to settings'}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
           >
-            <X className="h-4 w-4" />
+            <ArrowLeft className="h-5 w-5" strokeWidth={1.8} />
           </button>
+          <h1
+            id="settings-page-title"
+            className="text-[18px] font-semibold tracking-tight text-[var(--text-primary)]"
+          >
+            {PAGE_TITLES[subPage] || 'Settings'}
+          </h1>
         </div>
+      </header>
 
-        {/* Scrollable grouped settings list */}
-        <div ref={bodyRef} className="space-y-6 overflow-y-auto p-5">
-          {/* Account & Profile */}
-          <div>
-            <p className="mb-2.5 text-[10px] font-semibold tracking-[0.14em] text-[var(--text-muted)] uppercase">
-              Profile &amp; Account
-            </p>
-
-            <NicknameEditor
-              key={`${isOpen ? 'open' : 'closed'}-${user?.id || 'guest'}`}
-              initialNickname={nickname}
-              isCloudSynced={isCloudSynced}
-              onSaveNickname={onSaveNickname}
-            />
-
-            {user ? (
-              <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent-pill-bg)] text-sm font-bold text-[var(--accent-pill-fg)]">
-                      {avatarInitial}
+      {/* Scrollable full-screen body */}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[max(2rem,env(safe-area-inset-bottom))]">
+        <div className="mx-auto w-full max-w-2xl px-5 pt-2">
+          {subPage === 'root' && (
+            <>
+              {/* Account Row */}
+              <div className="mb-6">
+                {user ? (
+                  <div className="flex items-center justify-between gap-3 py-3">
+                    <div className="flex min-w-0 items-center gap-3.5">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent-pill-bg)] text-sm font-semibold text-[var(--accent-pill-fg)]">
+                        {avatarInitial}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="truncate text-[15px] font-medium text-[var(--text-primary)]">
+                          {displayName}
+                        </p>
+                        <p className="truncate text-[13px] text-[var(--text-muted)]">
+                          {user.email}
+                        </p>
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
-                        {displayName}
-                      </p>
-                      <p className="truncate text-xs text-[var(--text-muted)]">
-                        {user.email}
-                      </p>
-                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticLight()
+                        onSignOut?.()
+                        onClose()
+                      }}
+                      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                      <span>Sign out</span>
+                    </button>
                   </div>
-
+                ) : isSupabaseConfigured ? (
                   <button
                     type="button"
                     onClick={() => {
-                      onSignOut?.()
-                      handleClose()
+                      hapticLight()
+                      onClose()
+                      onOpenAuth?.('signin')
                     }}
-                    className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)] active:scale-[0.98]"
+                    className="flex w-full items-center justify-between gap-3 rounded-2xl bg-[var(--bg-surface)] px-4 py-3.5 text-left transition hover:bg-[var(--bg-elevated)]"
                   >
-                    <LogOut className="h-3.5 w-3.5" />
-                    <span>Sign Out</span>
+                    <div className="flex items-center gap-3.5">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)]">
+                        <LogIn className="h-4.5 w-4.5" strokeWidth={1.8} />
+                      </div>
+                      <div>
+                        <p className="text-[15px] font-medium text-[var(--text-primary)]">
+                          Sign in to sync chats
+                        </p>
+                        <p className="text-[13px] text-[var(--text-muted)]">
+                          Keep history across devices
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" />
                   </button>
-                </div>
+                ) : (
+                  <p className="py-2 text-[13px] text-[var(--text-muted)]">
+                    Cloud sync is not configured on this device.
+                  </p>
+                )}
+              </div>
 
-                {/* Delete Account */}
-                <div className="mt-4 border-t border-[var(--border-hairline)] pt-3.5">
-                  {!showDeleteConfirm ? (
-                    <div className="flex items-center justify-between gap-3">
-                      <p className="text-[11px] text-[var(--text-muted)]">
-                        Permanently remove your account and synced chats.
+              {/* General Group — clean flat hairline-separated rows */}
+              <div>
+                <p className="mb-1 text-[11px] font-medium tracking-[0.08em] text-[var(--text-muted)] uppercase">
+                  General
+                </p>
+                <div className="divide-y divide-[var(--border-hairline)]">
+                  <SettingsRow
+                    icon={Palette}
+                    label="Appearance"
+                    value={getThemeLabel(theme)}
+                    onClick={() => setView('appearance')}
+                  />
+                  <SettingsRow
+                    icon={Sparkles}
+                    label="Personalization"
+                    onClick={() => setView('personalization')}
+                  />
+                  <SettingsRow
+                    icon={Database}
+                    label="Data Controls"
+                    onClick={() => setView('data')}
+                  />
+                  <SettingsRow
+                    icon={SlidersHorizontal}
+                    label="Advanced"
+                    onClick={() => setView('advanced')}
+                  />
+                  <SettingsRow
+                    icon={Info}
+                    label="About ONE7 AI"
+                    onClick={() => setView('about')}
+                  />
+                </div>
+              </div>
+            </>
+          )}
+
+          {subPage === 'appearance' && (
+            <div className="divide-y divide-[var(--border-hairline)]">
+              {THEME_OPTIONS.map((opt) => {
+                const isSelected = theme === opt.id
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      hapticLight()
+                      onChangeTheme?.(opt.id)
+                    }}
+                    className="flex w-full items-center justify-between gap-4 py-4 text-left transition hover:opacity-85"
+                  >
+                    <div>
+                      <p className="text-[15px] font-medium text-[var(--text-primary)]">
+                        {opt.label}
                       </p>
+                      <p className="mt-0.5 text-[13px] text-[var(--text-muted)]">
+                        {opt.desc}
+                      </p>
+                    </div>
+                    {isSelected && (
+                      <Check
+                        className="h-5 w-5 shrink-0 text-[var(--text-primary)]"
+                        strokeWidth={2.2}
+                      />
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          {subPage === 'personalization' && (
+            <div className="space-y-8 py-2">
+              <NicknameRow
+                key={`${isOpen ? 'open' : 'closed'}-${user?.id || 'guest'}`}
+                initialNickname={nickname}
+                isCloudSynced={isCloudSynced}
+                onSaveNickname={onSaveNickname}
+              />
+
+              <div className="border-t border-[var(--border-hairline)] pt-6">
+                <MemorySection
+                  memories={memories}
+                  memoryEnabled={memoryEnabled}
+                  onToggleMemoryEnabled={onToggleMemoryEnabled}
+                  onAddMemory={onAddMemory}
+                  onUpdateMemory={onUpdateMemory}
+                  onDeleteMemory={onDeleteMemory}
+                />
+              </div>
+
+              <div className="border-t border-[var(--border-hairline)] pt-6">
+                <p className="mb-2 text-[11px] font-medium tracking-[0.08em] text-[var(--text-muted)] uppercase">
+                  Response style
+                </p>
+                <div className="divide-y divide-[var(--border-hairline)]">
+                  {AGENTS.map((agent) => {
+                    const isSelected = settings.agentId === agent.id
+                    return (
+                      <button
+                        key={agent.id}
+                        type="button"
+                        onClick={() => {
+                          hapticLight()
+                          onSelectAgent(agent)
+                        }}
+                        className="flex w-full items-center justify-between gap-4 py-3.5 text-left transition hover:opacity-85"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-[15px] font-medium text-[var(--text-primary)]">
+                            {agent.name}
+                          </p>
+                          <p className="mt-0.5 truncate text-[13px] text-[var(--text-muted)]">
+                            {agent.tagline}
+                          </p>
+                        </div>
+                        {isSelected && (
+                          <Check
+                            className="h-4.5 w-4.5 shrink-0 text-[var(--text-primary)]"
+                            strokeWidth={2.2}
+                          />
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {subPage === 'data' && (
+            <div className="divide-y divide-[var(--border-hairline)]">
+              <div className="py-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-[15px] font-medium text-[var(--text-primary)]">
+                      Clear chat history
+                    </p>
+                    <p className="mt-0.5 text-[13px] text-[var(--text-muted)]">
+                      {conversationCount === 0
+                        ? isCloudSynced
+                          ? 'No saved conversations in your account.'
+                          : 'No saved conversations on this device.'
+                        : `${conversationCount} ${
+                            conversationCount === 1 ? 'conversation' : 'conversations'
+                          } ${isCloudSynced ? 'synced to your account.' : 'on this device.'}`}
+                    </p>
+                  </div>
+
+                  {!confirmingClear ? (
+                    <button
+                      type="button"
+                      disabled={conversationCount === 0}
+                      onClick={() => setConfirmingClear(true)}
+                      className="inline-flex h-9 shrink-0 items-center rounded-full bg-[var(--bg-surface)] px-4 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)] disabled:opacity-35"
+                    >
+                      Clear
+                    </button>
+                  ) : (
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingClear(false)}
+                        className="h-9 rounded-full px-3 text-xs text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleConfirmClear}
+                        className="h-9 rounded-full bg-[var(--accent-pill-bg)] px-4 text-xs font-semibold text-[var(--accent-pill-fg)]"
+                      >
+                        Confirm
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {user && (
+                <div className="py-4">
+                  {!showDeleteConfirm ? (
+                    <div className="flex items-center justify-between gap-4">
+                      <div>
+                        <p className="text-[15px] font-medium text-[var(--text-primary)]">
+                          Delete account
+                        </p>
+                        <p className="mt-0.5 text-[13px] text-[var(--text-muted)]">
+                          Permanently remove your account and synced chats
+                        </p>
+                      </div>
                       <button
                         type="button"
                         onClick={() => {
                           setShowDeleteConfirm(true)
                           setAccountError('')
                         }}
-                        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[var(--border-strong)] px-3 text-[11px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
+                        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-4 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
                       >
-                        <Trash2 className="h-3 w-3" />
-                        <span>Delete Account</span>
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Delete</span>
                       </button>
                     </div>
                   ) : (
-                    <div className="space-y-3 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] p-3.5">
-                      <p className="text-xs font-medium text-[var(--text-primary)]">
+                    <div className="space-y-3 pt-1">
+                      <p className="text-sm text-[var(--text-primary)]">
                         Type <span className="font-mono font-bold">DELETE</span> to
-                        permanently remove your account and chats.
+                        permanently remove your account.
                       </p>
-
                       {accountError && (
-                        <div className="flex items-start gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-[11px] text-[var(--text-primary)]">
-                          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                          <span>{accountError}</span>
-                        </div>
+                        <p className="text-xs text-[var(--text-muted)]">{accountError}</p>
                       )}
-
                       <input
                         type="text"
                         value={deletePhrase}
                         onChange={(e) => setDeletePhrase(e.target.value)}
                         placeholder="Type DELETE to confirm"
-                        className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 font-mono text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none"
+                        className="h-10 w-full rounded-xl bg-[var(--bg-surface)] px-3.5 font-mono text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none"
                       />
-
                       <div className="flex items-center justify-end gap-2">
                         <button
                           type="button"
@@ -399,7 +595,7 @@ export default function SettingsModal({
                             setDeletePhrase('')
                             setAccountError('')
                           }}
-                          className="inline-flex h-8 items-center rounded-full border border-[var(--border-hairline)] px-3 text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
+                          className="h-9 rounded-full px-4 text-xs text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
                         >
                           Cancel
                         </button>
@@ -410,318 +606,125 @@ export default function SettingsModal({
                             deletingAccount
                           }
                           onClick={handleDeleteAccountSubmit}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--accent-pill-bg)] px-3 text-xs font-semibold text-[var(--accent-pill-fg)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                          className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--accent-pill-bg)] px-4 text-xs font-semibold text-[var(--accent-pill-fg)] disabled:opacity-40"
                         >
-                          {deletingAccount && <Loader2 className="h-3 w-3 animate-spin" />}
+                          {deletingAccount && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                           <span>Permanently Delete</span>
                         </button>
                       </div>
                     </div>
                   )}
                 </div>
-              </div>
-            ) : isSupabaseConfigured ? (
-              <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
-                <p className="text-xs text-[var(--text-muted)]">
-                  Sign in to sync your chats across web and Android.
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleClose()
-                      onOpenAuth?.('signin')
-                    }}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--accent-pill-bg)] px-4 text-xs font-semibold text-[var(--accent-pill-fg)] transition hover:opacity-90"
-                  >
-                    <LogIn className="h-3.5 w-3.5" />
-                    <span>Log In</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleClose()
-                      onOpenAuth?.('signup')
-                    }}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
-                  >
-                    <UserPlus className="h-3.5 w-3.5" />
-                    <span>Create Account</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 text-xs text-[var(--text-muted)]">
-                Cloud accounts are not configured yet. Chats are saved locally in this browser.
-              </div>
-            )}
-          </div>
-
-          {/* Appearance Segmented Control */}
-          <div className="border-t border-[var(--border-hairline)] pt-5">
-            <p className="mb-2.5 text-[10px] font-semibold tracking-[0.14em] text-[var(--text-muted)] uppercase">
-              Appearance
-            </p>
-            <div
-              role="radiogroup"
-              aria-label="Theme appearance"
-              className="grid grid-cols-3 gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1"
-            >
-              {THEME_OPTIONS.map((opt) => {
-                const isSelected = theme === opt.id
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={isSelected}
-                    onClick={() => {
-                      hapticLight()
-                      onChangeTheme?.(opt.id)
-                    }}
-                    className={`h-9 rounded-full text-xs font-semibold transition ${
-                      isSelected
-                        ? 'bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)]'
-                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-
-          {/* Personalization / Memory */}
-          <MemorySection
-            memories={memories}
-            memoryEnabled={memoryEnabled}
-            onToggleMemoryEnabled={onToggleMemoryEnabled}
-            onAddMemory={onAddMemory}
-            onUpdateMemory={onUpdateMemory}
-            onDeleteMemory={onDeleteMemory}
-          />
-
-          {/* AI Agent Presets */}
-          <div className="border-t border-[var(--border-hairline)] pt-5">
-            <div className="mb-2.5 flex items-center justify-between">
-              <span className="text-xs font-semibold tracking-wide text-[var(--text-primary)]">
-                Agent Presets
-              </span>
-              {settings.agentId === 'custom' && (
-                <span className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
-                  Custom
-                </span>
               )}
             </div>
+          )}
 
-            <div className="flex flex-wrap gap-2">
-              {AGENTS.map((agent) => {
-                const Icon = AGENT_ICONS[agent.icon] || Sparkles
-                const isActive = settings.agentId === agent.id
-                return (
-                  <button
-                    key={agent.id}
-                    type="button"
-                    onClick={() => onSelectAgent(agent)}
-                    title={`${agent.tagline} · temp ${agent.temperature.toFixed(1)}`}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition active:scale-[0.98] ${
-                      isActive
-                        ? 'border-[var(--accent-pill-bg)] bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)]'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5 opacity-80" />
-                    <span>{agent.name}</span>
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-
-          {/* System Prompt */}
-          <div className="border-t border-[var(--border-hairline)] pt-5">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <label
-                htmlFor="settings-system-prompt"
-                className="text-xs font-semibold tracking-wide text-[var(--text-primary)]"
-              >
-                System Prompt
-              </label>
-              <button
-                type="button"
-                disabled={isDefaultPrompt && settings.agentId === 'general'}
-                onClick={() => onSelectAgent(AGENTS[0])}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-35"
-              >
-                <RotateCcw className="h-3 w-3" />
-                <span>Reset</span>
-              </button>
-            </div>
-
-            <textarea
-              id="settings-system-prompt"
-              rows={3}
-              value={settings.systemPrompt}
-              onChange={(e) =>
-                onUpdateSettings({
-                  systemPrompt: e.target.value,
-                  agentId: 'custom',
-                })
-              }
-              placeholder={defaultSystemPrompt}
-              className="w-full resize-y rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--text-primary)] placeholder-[var(--text-muted)] transition outline-none focus:border-[var(--border-strong)]"
-            />
-          </div>
-
-          {/* Temperature */}
-          <div className="border-t border-[var(--border-hairline)] pt-5">
-            <div className="mb-3 flex items-center justify-between">
-              <label
-                htmlFor="settings-temperature"
-                className="text-xs font-semibold tracking-wide text-[var(--text-primary)]"
-              >
-                Temperature
-              </label>
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  {getTemperatureLabel(settings.temperature)}
-                </span>
-                <span className="min-w-[2.5rem] rounded-md bg-[var(--bg-surface)] px-2 py-0.5 text-center font-mono text-xs font-semibold text-[var(--text-primary)]">
-                  {settings.temperature.toFixed(1)}
-                </span>
-              </div>
-            </div>
-
-            <input
-              id="settings-temperature"
-              type="range"
-              min="0"
-              max="1.5"
-              step="0.1"
-              value={settings.temperature}
-              onChange={(e) =>
-                onUpdateSettings({
-                  temperature: parseFloat(e.target.value),
-                  agentId: 'custom',
-                })
-              }
-              className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[var(--border-strong)] accent-[var(--text-primary)] outline-none"
-            />
-
-            <div className="mt-2 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
-              <span>0.0 · Precise</span>
-              <span>0.7 · Balanced</span>
-              <span>1.5 · Creative</span>
-            </div>
-          </div>
-
-          {/* Chat history storage */}
-          <div className="border-t border-[var(--border-hairline)] pt-5">
-            <div className="flex flex-col gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 sm:flex-row sm:items-center sm:justify-between">
+          {subPage === 'advanced' && (
+            <div className="space-y-7 py-2">
               <div>
-                <p className="text-xs font-semibold text-[var(--text-primary)]">
-                  Data &amp; Chat History
-                </p>
-                <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                  {conversationCount === 0
-                    ? isCloudSynced
-                      ? 'No saved conversations in Supabase.'
-                      : 'No saved conversations in this browser.'
-                    : `${conversationCount} saved ${
-                        conversationCount === 1 ? 'conversation' : 'conversations'
-                      } ${isCloudSynced ? 'synced to Supabase.' : 'stored locally.'}`}
-                </p>
-              </div>
-
-              {!confirmingClear ? (
-                <button
-                  type="button"
-                  disabled={conversationCount === 0}
-                  onClick={() => setConfirmingClear(true)}
-                  className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-transparent px-3 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-35"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>Clear all</span>
-                </button>
-              ) : (
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="mb-2 flex items-center justify-between">
+                  <label
+                    htmlFor="settings-system-prompt"
+                    className="text-[15px] font-medium text-[var(--text-primary)]"
+                  >
+                    System prompt
+                  </label>
                   <button
                     type="button"
-                    onClick={() => setConfirmingClear(false)}
-                    className="inline-flex h-8 items-center justify-center rounded-full border border-[var(--border-hairline)] px-3 text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
+                    disabled={isDefaultPrompt && settings.agentId === 'general'}
+                    onClick={() => onSelectAgent(AGENTS[0])}
+                    className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] transition hover:text-[var(--text-primary)] disabled:opacity-35"
                   >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleConfirmClear}
-                    className="inline-flex h-8 items-center justify-center gap-1.5 rounded-full bg-[var(--accent-pill-bg)] px-3 text-xs font-semibold text-[var(--accent-pill-fg)] hover:opacity-90"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Confirm</span>
+                    <RotateCcw className="h-3 w-3" />
+                    <span>Reset</span>
                   </button>
                 </div>
+                <textarea
+                  id="settings-system-prompt"
+                  rows={5}
+                  value={settings.systemPrompt}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      systemPrompt: e.target.value,
+                      agentId: 'custom',
+                    })
+                  }
+                  placeholder={defaultSystemPrompt}
+                  className="w-full resize-y rounded-2xl bg-[var(--bg-surface)] px-4 py-3 text-sm leading-relaxed text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none"
+                />
+              </div>
+
+              <div className="border-t border-[var(--border-hairline)] pt-6">
+                <div className="mb-3 flex items-center justify-between">
+                  <label
+                    htmlFor="settings-temperature"
+                    className="text-[15px] font-medium text-[var(--text-primary)]"
+                  >
+                    Temperature
+                  </label>
+                  <span className="text-sm text-[var(--text-muted)]">
+                    {getTemperatureLabel(settings.temperature)} ·{' '}
+                    <span className="font-mono text-[var(--text-primary)]">
+                      {settings.temperature.toFixed(1)}
+                    </span>
+                  </span>
+                </div>
+                <input
+                  id="settings-temperature"
+                  type="range"
+                  min="0"
+                  max="1.5"
+                  step="0.1"
+                  value={settings.temperature}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      temperature: parseFloat(e.target.value),
+                      agentId: 'custom',
+                    })
+                  }
+                  className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[var(--border-strong)] accent-[var(--text-primary)] outline-none"
+                />
+                <div className="mt-2 flex items-center justify-between text-xs text-[var(--text-muted)]">
+                  <span>Precise</span>
+                  <span>Balanced</span>
+                  <span>Creative</span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {subPage === 'about' && (
+            <div className="flex flex-col items-center py-10 text-center">
+              <img
+                src="/logo.png"
+                alt="ONE7 AI"
+                className="h-16 w-16 rounded-2xl bg-black object-cover"
+              />
+              <h2 className="mt-4 text-xl font-semibold tracking-tight text-[var(--text-primary)]">
+                ONE7 AI
+              </h2>
+              <p className="mt-1 text-sm font-medium text-[var(--text-primary)]">
+                SANJAY SURIYA E
+              </p>
+              <p className="mt-0.5 text-sm text-[var(--text-muted)]">
+                Creator &amp; Developer
+              </p>
+              <a
+                href="https://github.com/sanjaysuriya23"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-5 inline-flex h-10 items-center gap-2 rounded-full bg-[var(--bg-surface)] px-5 text-sm font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
+              >
+                <span>GitHub</span>
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+              {appBuild && (
+                <p className="mt-6 font-mono text-xs text-[var(--text-muted)]">
+                  Build {appBuild}
+                </p>
               )}
             </div>
-          </div>
-
-          {/* Creator Credit */}
-          <div className="border-t border-[var(--border-hairline)] pt-5">
-            <p className="mb-2.5 text-[10px] font-semibold tracking-[0.14em] text-[var(--text-muted)] uppercase">
-              About ONE7 AI · Created By
-            </p>
-
-            <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-3.5">
-                  <img
-                    src="/logo.png"
-                    alt="ONE7 AI"
-                    className="block h-11 w-11 shrink-0 rounded-xl bg-black object-cover ring-1 ring-[var(--border-hairline)]"
-                  />
-                  <div>
-                    <p className="text-sm font-semibold tracking-tight text-[var(--text-primary)]">
-                      SANJAY SURIYA E
-                    </p>
-                    <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                      Creator &amp; Developer
-                    </p>
-                  </div>
-                </div>
-
-                <a
-                  href="https://github.com/sanjaysuriya23"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
-                >
-                  <span>GitHub</span>
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              </div>
-            </div>
-
-            {appBuild && (
-              <p className="mt-2.5 text-center font-mono text-[10px] tracking-wider text-[var(--text-muted)]">
-                Build {appBuild}
-              </p>
-            )}
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div className="flex shrink-0 items-center justify-between border-t border-[var(--border-hairline)] px-5 py-3.5">
-          <span className="text-[11px] text-[var(--text-muted)]">
-            Saved automatically
-          </span>
-          <button
-            type="button"
-            onClick={handleClose}
-            className="inline-flex h-8 items-center justify-center rounded-full bg-[var(--accent-pill-bg)] px-4 text-xs font-semibold text-[var(--accent-pill-fg)] transition hover:opacity-90"
-          >
-            Done
-          </button>
+          )}
         </div>
       </div>
     </div>,

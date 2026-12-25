@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Bookmark, Check, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { Check, Pencil, Plus, Trash2, X } from 'lucide-react'
 
 export default function MemorySection({
   memories,
@@ -28,29 +28,21 @@ export default function MemorySection({
 
   const saveEdit = (id) => {
     const clean = editDraft.trim().slice(0, 240)
-    if (clean) {
-      onUpdateMemory?.(id, { content: clean })
-    }
+    if (clean) onUpdateMemory?.(id, { content: clean })
     setEditingId(null)
     setEditDraft('')
   }
 
   return (
-    <div
-      data-section="memory"
-      className="border-t border-[var(--border-hairline)] pt-5"
-    >
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Bookmark className="h-4 w-4 text-[var(--text-muted)]" />
-          <div>
-            <p className="text-xs font-semibold tracking-wide text-[var(--text-primary)]">
-              Memory
-            </p>
-            <p className="text-[11px] text-[var(--text-muted)]">
-              Facts ONE7 AI remembers across chats
-            </p>
-          </div>
+    <div data-section="memory" className="space-y-4">
+      <div className="flex items-center justify-between gap-3 py-1">
+        <div>
+          <p className="text-[15px] font-medium text-[var(--text-primary)]">
+            Reference saved memories
+          </p>
+          <p className="mt-0.5 text-[13px] text-[var(--text-muted)]">
+            Let ONE7 AI remember facts across chats
+          </p>
         </div>
 
         <button
@@ -75,19 +67,19 @@ export default function MemorySection({
         </button>
       </div>
 
-      <form onSubmit={handleAdd} className="mb-3 flex items-center gap-2">
+      <form onSubmit={handleAdd} className="flex items-center gap-2">
         <input
           type="text"
           maxLength={240}
           value={newFact}
           onChange={(e) => setNewFact(e.target.value)}
-          placeholder="Add a fact or preference (e.g., I prefer Python)"
-          className="h-9 min-w-0 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none transition focus:border-[var(--border-strong)]"
+          placeholder="Add a fact or preference"
+          className="h-10 min-w-0 flex-1 rounded-xl bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none"
         />
         <button
           type="submit"
           disabled={!newFact.trim()}
-          className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl bg-[var(--accent-pill-bg)] px-3 text-xs font-semibold text-[var(--accent-pill-fg)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex h-10 shrink-0 items-center gap-1 rounded-full bg-[var(--accent-pill-bg)] px-4 text-xs font-semibold text-[var(--accent-pill-fg)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-35"
         >
           <Plus className="h-3.5 w-3.5" />
           <span>Add</span>
@@ -95,20 +87,17 @@ export default function MemorySection({
       </form>
 
       {memories.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-3.5 text-center text-[11px] text-[var(--text-muted)]">
-          No memories saved yet. Use <span className="font-mono text-[var(--text-primary)]">/remember</span> in chat or add one above.
-        </div>
+        <p className="py-2 text-[13px] text-[var(--text-muted)]">
+          No memories saved yet. Use /remember in chat or add one above.
+        </p>
       ) : (
-        <ul className="max-h-52 space-y-1.5 overflow-y-auto pr-0.5">
+        <ul className="divide-y divide-[var(--border-hairline)]">
           {memories.map((item) => {
             const isEditing = editingId === item.id
             return (
-              <li
-                key={item.id}
-                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2"
-              >
+              <li key={item.id} className="py-3">
                 {isEditing ? (
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-2">
                     <input
                       type="text"
                       autoFocus
@@ -124,15 +113,15 @@ export default function MemorySection({
                           setEditDraft('')
                         }
                       }}
-                      className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--text-primary)] outline-none"
+                      className="h-9 min-w-0 flex-1 rounded-xl bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => saveEdit(item.id)}
                       aria-label="Save memory"
-                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)] hover:opacity-90"
+                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)]"
                     >
-                      <Check className="h-3.5 w-3.5" />
+                      <Check className="h-4 w-4" />
                     </button>
                     <button
                       type="button"
@@ -141,20 +130,20 @@ export default function MemorySection({
                         setEditDraft('')
                       }}
                       aria-label="Cancel memory edit"
-                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
                     >
-                      <X className="h-3.5 w-3.5" />
+                      <X className="h-4 w-4" />
                     </button>
                   </div>
                 ) : (
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start justify-between gap-3">
                     <button
                       type="button"
                       onClick={() =>
                         onUpdateMemory?.(item.id, { enabled: !item.enabled })
                       }
-                      title={item.enabled ? 'Click to disable' : 'Click to enable'}
-                      className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border transition ${
+                      title={item.enabled ? 'Disable memory' : 'Enable memory'}
+                      className={`mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border transition ${
                         item.enabled
                           ? 'border-[var(--accent-pill-bg)] bg-[var(--accent-pill-bg)] text-[var(--accent-pill-fg)]'
                           : 'border-[var(--border-strong)] bg-transparent text-transparent'
@@ -164,7 +153,7 @@ export default function MemorySection({
                     </button>
 
                     <p
-                      className={`min-w-0 flex-1 text-xs leading-relaxed break-words ${
+                      className={`min-w-0 flex-1 text-sm leading-relaxed break-words ${
                         item.enabled
                           ? 'text-[var(--text-primary)]'
                           : 'text-[var(--text-muted)] line-through'
@@ -178,17 +167,17 @@ export default function MemorySection({
                         type="button"
                         onClick={() => startEdit(item)}
                         aria-label="Edit memory"
-                        className="rounded-md p-1 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                        className="rounded-full p-1.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                       >
-                        <Pencil className="h-3 w-3" />
+                        <Pencil className="h-3.5 w-3.5" />
                       </button>
                       <button
                         type="button"
                         onClick={() => onDeleteMemory?.(item.id)}
                         aria-label="Delete memory"
-                        className="rounded-md p-1 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                        className="rounded-full p-1.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                       >
-                        <Trash2 className="h-3 w-3" />
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>
